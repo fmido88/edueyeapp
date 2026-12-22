@@ -41,12 +41,14 @@
         @if (colorSchemes.length > 0) {
             <ion-item class="ion-text-wrap core-settings-general-color-scheme">
                 <ion-select [(ngModel)]="selectedScheme" (ionChange)="colorSchemeChanged($event)" interface="action-sheet"
-                    [cancelText]="'core.cancel' | translate" [disabled]="colorSchemeDisabled"
+                    [cancelText]="'core.cancel' | translate" [disabled]="colorSchemeDisabled || siteColorScheme"
                     [interfaceOptions]="{header: 'core.settings.colorscheme' | translate}">
                     <div slot="label">
                         <p class="item-heading ion-text-wrap">{{ 'core.settings.colorscheme' | translate }}</p>
                         @if (colorSchemeDisabled) {
                             <p class="text-danger">{{ 'core.settings.forcedsetting' | translate }}</p>
+                        } @else if (siteColorScheme) {
+                            <p>{{ 'core.settings.colorschemesite' | translate }}</p>
                         }
                     </div>
                     <ion-select-option *ngFor="let scheme of colorSchemes" [value]="scheme">

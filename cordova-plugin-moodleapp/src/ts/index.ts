@@ -14,12 +14,14 @@
 
 import { Diagnostic } from './plugins/Diagnostic';
 import { InstallReferrer } from './plugins/InstallReferrer';
+import { ScreenSecurity } from './plugins/ScreenSecurity';
 import { SecureStorage } from './plugins/SecureStorage';
 
 const api: MoodleAppPlugins = {
     secureStorage: new SecureStorage(),
     installReferrer: new InstallReferrer(),
     diagnostic: new Diagnostic(),
+    screenSecurity: new ScreenSecurity(),
 };
 
 // This is necessary to work around the default transpilation behavior,

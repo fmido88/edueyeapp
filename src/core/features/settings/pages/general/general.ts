@@ -54,6 +54,7 @@ export default class CoreSettingsGeneralPage {
     colorSchemes: CoreColorScheme[] = [];
     selectedScheme: CoreColorScheme = CoreColorScheme.LIGHT;
     colorSchemeDisabled = false;
+    siteColorScheme = false; // Whether the site decides the color scheme.
     isAndroid = false;
     displayIframeHelp = false;
 
@@ -88,9 +89,10 @@ export default class CoreSettingsGeneralPage {
                 this.colorSchemes.push(CoreColorScheme.LIGHT);
                 this.selectedScheme = this.colorSchemes[0];
             } else {
+                this.siteColorScheme = CoreSettingsHelper.hasSiteColorScheme();
                 this.isAndroid = CorePlatform.isAndroid();
                 this.colorSchemes = CoreSettingsHelper.getAllowedColorSchemes();
-                this.selectedScheme = await CoreConfig.get(CoreConfigSettingKey.COLOR_SCHEME, CoreColorScheme.LIGHT);
+                this.selectedScheme = await CoreConfig.get(CoreConfigSettingKey.COLOR_SCHEME, CoreColorScheme.SYSTEM);
             }
         }
 

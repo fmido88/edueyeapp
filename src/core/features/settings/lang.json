@@ -13,6 +13,7 @@
     "colorscheme-light": "Light",
     "colorscheme-system": "System default",
     "colorscheme-system-notice": "System default mode will depend on your device support.",
+    "colorschemesite": "This site has its own appearance. This setting applies outside of it.",
     "compilationinfo": "Compilation info",
     "connecttosync": "Your device is offline. Connect to the internet to synchronise sites.",
     "connectwifitosync": "Connect to a Wi-Fi network or turn off Data saver to synchronise sites.",

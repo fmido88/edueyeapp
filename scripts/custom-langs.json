@@ -1,0 +1,10 @@
+{
+    "ar": {
+        "addon.lumora.appearance": "المظهر",
+        "addon.lumora.appearancehelp": "تُطبَّق هذه الاختيارات أيضًا على الموقع.",
+        "addon.lumora.lite": "النسخة الخفيفة",
+        "addon.lumora.litehelp": "توقف الحركات والظلال.",
+        "addon.lumora.mode": "الوضع",
+        "core.settings.colorschemesite": "لهذا الموقع مظهره الخاص. يُطبَّق هذا الإعداد خارجه."
+    }
+}

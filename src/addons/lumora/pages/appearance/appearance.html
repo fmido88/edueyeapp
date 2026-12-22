@@ -1,0 +1,46 @@
+<ion-header>
+    <ion-toolbar>
+        <ion-buttons slot="start">
+            <ion-back-button [text]="'core.back' | translate" />
+        </ion-buttons>
+        <ion-title>
+            <h1>{{ 'addon.lumora.appearance' | translate }}</h1>
+        </ion-title>
+    </ion-toolbar>
+</ion-header>
+<ion-content>
+    <core-loading [hideUntil]="loaded()">
+        @if (appearance(); as look) {
+            <ion-list class="list-item-limited-width">
+                @if (look.mode.canchange) {
+                    <ion-radio-group [value]="look.mode.current" (ionChange)="modeChanged($event.detail.value)"
+                        [attr.aria-label]="'addon.lumora.mode' | translate">
+                        <ion-item-divider>
+                            <ion-label>
+                                <h2>{{ 'addon.lumora.mode' | translate }}</h2>
+                            </ion-label>
+                        </ion-item-divider>
+                        @for (option of look.mode.options; track option.key) {
+                            <ion-item class="ion-text-wrap">
+                                <ion-radio [value]="option.key">{{ option.label }}</ion-radio>
+                            </ion-item>
+                        }
+                    </ion-radio-group>
+                }
+                @if (look.lite.canchange) {
+                    <ion-item class="ion-text-wrap">
+                        <ion-toggle [checked]="look.lite.current" (ionChange)="liteChanged($event.detail.checked)">
+                            <p class="item-heading">{{ 'addon.lumora.lite' | translate }}</p>
+                            <p>{{ 'addon.lumora.litehelp' | translate }}</p>
+                        </ion-toggle>
+                    </ion-item>
+                }
+                <ion-item lines="none" class="ion-text-wrap">
+                    <ion-label>
+                        <p>{{ 'addon.lumora.appearancehelp' | translate }}</p>
+                    </ion-label>
+                </ion-item>
+            </ion-list>
+        }
+    </core-loading>
+</ion-content>

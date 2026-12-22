@@ -1,0 +1,74 @@
+name: iOS simulator
+
+# Builds the app for the iPhone simulator, opens it and takes screenshots.
+on:
+  workflow_dispatch:
+  push:
+    branches: [edueye-multisite]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'fmido88/edueyeapp'
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+      - name: Install npm packages
+        run: |
+          npm ci --no-audit
+          npm ci --no-audit --prefix cordova-plugin-moodleapp
+          npm run prod --prefix cordova-plugin-moodleapp
+      - name: Add the iOS platform
+        run: |
+          mkdir -p www
+          npx cordova platform add ios --nosave --no-telemetry
+      - name: Build the web files
+        env:
+          NODE_ENV: production
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          npx gulp
+          node scripts/install-langs.mjs
+          npx ng run app:ionic-cordova-build:production --platform=ios
+      - name: Build the iOS app
+        run: npx cordova build ios --emulator --debug --no-telemetry
+      - name: Open it in the simulator
+        run: |
+          mkdir -p shots
+          APP=$(find platforms/ios/build -maxdepth 3 -name "*.app" | head -1)
+          test -n "$APP"
+          DEVICE=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][-1].udid')
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" "$APP"
+          xcrun simctl launch "$DEVICE" co.edueye.app
+          sleep 60
+          xcrun simctl io "$DEVICE" screenshot shots/picker.png
+          # The app must be still running.
+          xcrun simctl spawn "$DEVICE" launchctl list | grep co.edueye.app
+          xcrun simctl terminate "$DEVICE" co.edueye.app
+          xcrun simctl ui "$DEVICE" appearance dark
+          xcrun simctl launch "$DEVICE" co.edueye.app -AppleLanguages "(ar)" -AppleLocale ar_EG
+          sleep 30
+          xcrun simctl io "$DEVICE" screenshot shots/picker-dark-arabic.png
+          ditto -c -k --keepParent "$APP" shots/EduEye-simulator.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator
+          path: shots
+          if-no-files-found: ignore

@@ -97,7 +97,7 @@ export class CoreUnauthenticatedSite {
      */
     constructor(siteUrl: string, publicConfig?: CoreSitePublicConfigResponse) {
         this.siteUrl = CoreUrl.removeUrlParts(
-            "https://edueye.co",
+            siteUrl,
             [CoreUrlPartNames.Query, CoreUrlPartNames.Fragment],
         ); // Make sure the URL doesn't have params.
         if (publicConfig) {

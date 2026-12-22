@@ -14,6 +14,7 @@
 
 import { InstallReferrer } from '../src/ts/plugins/InstallReferrer';
 import { SecureStorage as SecureStorageImpl } from '../src/ts/plugins/SecureStorage';
+import { ScreenSecurity } from '../src/ts/plugins/ScreenSecurity';
 import { Diagnostic } from '../src/ts/plugins/Diagnostic';
 
 declare global {
@@ -22,6 +23,7 @@ declare global {
         secureStorage: SecureStorageImpl;
         installReferrer: InstallReferrer;
         diagnostic: Diagnostic;
+        screenSecurity: ScreenSecurity;
     }
 
     interface Cordova {

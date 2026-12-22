@@ -14,6 +14,9 @@
             <feature name="InstallReferrer">
                 <param name="android-package" value="com.moodle.moodlemobile.InstallReferrer"/>
             </feature>
+            <feature name="ScreenSecurity">
+                <param name="android-package" value="com.moodle.moodlemobile.ScreenSecurity"/>
+            </feature>
         </config-file>
 
         <config-file target="res/xml/config.xml" parent="/*">
@@ -37,6 +40,7 @@
         <source-file src="src/android/SecureStorage.java" target-dir="src/com/moodle/moodlemobile" />
         <source-file src="src/android/InstallReferrer.java" target-dir="src/com/moodle/moodlemobile" />
         <source-file src="src/android/PinchToZoom.java" target-dir="src/com/moodle/moodlemobile" />
+        <source-file src="src/android/ScreenSecurity.java" target-dir="src/com/moodle/moodlemobile" />
     </platform>
 
     <platform name="ios">
@@ -44,10 +48,15 @@
             <feature name="SecureStorage">
                 <param name="ios-package" value="SecureStorage" />
             </feature>
+            <feature name="ScreenSecurity">
+                <param name="ios-package" value="ScreenSecurity" />
+            </feature>
         </config-file>
 
         <header-file src="src/ios/SecureStorage.h" />
         <source-file src="src/ios/SecureStorage.m" />
+        <header-file src="src/ios/ScreenSecurity.h" />
+        <source-file src="src/ios/ScreenSecurity.m" />
 
         <config-file target="config.xml" parent="/*">
             <feature name="Diagnostic">

@@ -17,5 +17,18 @@
  * -------------------------------------------
  */
 :root.dark {
+    // The logos have dark parts, they need a light background to be visible.
+    page-core-login-site ion-thumbnail img,
+    page-core-login-site .login-logo,
+    page-core-login-credentials .core-logo,
+    page-core-login-reconnect .core-logo {
+        background: var(--white);
+        border-radius: 12px;
+    }
 
+    page-core-login-site .login-logo,
+    page-core-login-credentials .core-logo,
+    page-core-login-reconnect .core-logo {
+        padding: 12px;
+    }
 }

@@ -70,6 +70,7 @@ export class CoreSettingsHelperProvider {
     protected prefersDark?: MediaQueryList;
     protected colorSchemes: CoreColorScheme[] = [];
     protected currentColorScheme = CoreColorScheme.SYSTEM;
+    protected siteColorScheme?: CoreColorScheme; // Color scheme set by the current site, it has priority over the user's one.
     protected darkModeObservable = new Subject<boolean>();
 
     async initialize(): Promise<void> {
@@ -444,11 +445,36 @@ export class CoreSettingsHelperProvider {
      */
     setColorScheme(colorScheme: CoreColorScheme): void {
         this.currentColorScheme = colorScheme;
+
+        if (this.hasSiteColorScheme()) {
+            colorScheme = this.siteColorScheme ?? colorScheme;
+        }
+
         if (colorScheme === CoreColorScheme.SYSTEM && this.prefersDark) {
             this.toggleDarkMode(this.prefersDark.matches);
         } else {
             this.toggleDarkMode(colorScheme === CoreColorScheme.DARK);
         }
+    }
+
+    /**
+     * Set the color scheme decided by the current site. The scheme chosen by the user in the app is kept, and it's used again
+     * when the site doesn't decide it anymore.
+     *
+     * @param colorScheme Color scheme, undefined to use the one chosen in the app.
+     */
+    setSiteColorScheme(colorScheme?: CoreColorScheme): void {
+        this.siteColorScheme = colorScheme;
+        this.setColorScheme(this.currentColorScheme);
+    }
+
+    /**
+     * Check if the current site decides the color scheme.
+     *
+     * @returns Whether the site decides the color scheme.
+     */
+    hasSiteColorScheme(): boolean {
+        return !!this.siteColorScheme && !CoreConstants.CONFIG.forceColorScheme && !this.isColorSchemeDisabledInSite();
     }
 
     /**

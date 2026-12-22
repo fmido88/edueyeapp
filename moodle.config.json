@@ -1,6 +1,6 @@
 {
-    "app_id": "com.moodle.moodlemobile",
-    "appname": "Edueye Mobile",
+    "app_id": "co.edueye.app",
+    "appname": "EduEye",
     "versioncode": 52100,
     "versionname": "5.2.1",
     "cache_update_frequency_usually": 420000,
@@ -87,21 +87,31 @@
         "high": 120
     },
     "customurlscheme": "edueyemobile",
-    "sites": [],
-    "multisitesdisplay": "",
+    "sites": [
+        {
+            "name": "EduEye",
+            "url": "https://edueye.co",
+            "imageurl": "assets/img/sites/edueye.png"
+        },
+        {
+            "name": "Dr Nahed Mohamed",
+            "url": "https://drnahed.edueye.co",
+            "imageurl": "assets/img/sites/drnahed.png"
+        }
+    ],
+    "multisitesdisplay": "list",
     "sitefindersettings": {},
     "onlyallowlistedsites": false,
     "forcedefaultlanguage": false,
     "privacypolicy": "https://moodle.net/moodle-app-privacy/",
-    "notificoncolor": "#f98012",
+    "notificoncolor": "#1673c0",
     "enableanalytics": false,
     "forceColorScheme": "",
     "forceLoginLogo": false,
     "showTopLogo": "hidden",
     "ioswebviewscheme": "edueyeappfs",
     "appstores": {
-        "android": "com.moodle.moodlemobile",
-        "ios": "id633359593"
+        "android": "co.edueye.app"
     },
     "wsrequestqueuelimit": 10,
     "wsrequestqueuedelay": 100,

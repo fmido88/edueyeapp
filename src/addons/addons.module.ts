@@ -26,6 +26,7 @@ import { AddonMessageOutputModule } from './messageoutput/messageoutput.module';
 import { AddonMessagesModule } from './messages/messages.module';
 import { AddonModModule } from './mod/mod.module';
 import { AddonNotesModule } from './notes/notes.module';
+import { AddonLumoraModule } from './lumora/lumora.module';
 import { AddonNotificationsModule } from './notifications/notifications.module';
 import { AddonPrivateFilesModule } from './privatefiles/privatefiles.module';
 import { AddonQbehaviourModule } from './qbehaviour/qbehaviour.module';
@@ -49,6 +50,7 @@ import { AddonUserProfileFieldModule } from './userprofilefield/userprofilefield
         AddonMessagesModule,
         AddonModModule,
         AddonNotesModule,
+        AddonLumoraModule,
         AddonNotificationsModule,
         AddonPrivateFilesModule,
         AddonQbehaviourModule,
