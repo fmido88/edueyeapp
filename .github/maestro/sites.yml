@@ -1,0 +1,28 @@
+appId: co.edueye.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Allow"
+    timeout: 120000
+    optional: true
+- tapOn:
+    text: "Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "drnahed.edueye.co"
+    timeout: 60000
+- takeScreenshot: picker
+- tapOn: "drnahed.edueye.co"
+- extendedWaitUntil:
+    visible: "https://drnahed.edueye.co"
+    timeout: 90000
+- takeScreenshot: login-drnahed
+- launchApp
+- extendedWaitUntil:
+    visible: "edueye.co"
+    timeout: 60000
+- tapOn: "edueye.co"
+- extendedWaitUntil:
+    visible: "https://edueye.co"
+    timeout: 90000
+- takeScreenshot: login-edueye

@@ -56,26 +56,45 @@ jobs:
             grep -E "error: |Undefined symbols|ld: |BUILD FAILED" -A3 xcode.log | sort -u | head -80
             exit 1
           }
-      - name: Open it in the simulator
+      - name: Install the app in the simulator
         run: |
           mkdir -p shots
           APP=$(find platforms/ios/build -maxdepth 3 -name "*.app" | head -1)
           test -n "$APP"
+          ditto -c -k --keepParent "$APP" shots/EduEye-simulator.zip
           DEVICE=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][-1].udid')
+          echo "DEVICE=$DEVICE" >> $GITHUB_ENV
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
           xcrun simctl install "$DEVICE" "$APP"
-          xcrun simctl launch "$DEVICE" co.edueye.app
-          sleep 60
-          xcrun simctl io "$DEVICE" screenshot shots/picker.png
-          # The app must be still running.
-          xcrun simctl spawn "$DEVICE" launchctl list | grep co.edueye.app
-          xcrun simctl terminate "$DEVICE" co.edueye.app
+      - name: Install Maestro
+        env:
+          VERSION: cli-2.14.0
+          SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+        run: |
+          curl -fsSL --retry 3 -o maestro.zip "https://github.com/mobile-dev-inc/maestro/releases/download/$VERSION/maestro.zip"
+          echo "$SHA256  maestro.zip" | shasum -a 256 -c -
+          unzip -q maestro.zip -d "$RUNNER_TEMP"
+      - name: Connect to both sites
+        env:
+          MAESTRO_CLI_NO_ANALYTICS: "1"
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME_17_arm64}"
+          cd shots
+          "$RUNNER_TEMP/maestro/bin/maestro" --device "$DEVICE" test ../.github/maestro/sites.yml
+      - name: Open it in Arabic and dark mode
+        if: always() && env.DEVICE != ''
+        run: |
+          xcrun simctl terminate "$DEVICE" co.edueye.app || true
+          sleep 5
+          xcrun simctl io "$DEVICE" screenshot shots/home.png
           xcrun simctl ui "$DEVICE" appearance dark
           xcrun simctl launch "$DEVICE" co.edueye.app -AppleLanguages "(ar)" -AppleLocale ar_EG
-          sleep 30
-          xcrun simctl io "$DEVICE" screenshot shots/picker-dark-arabic.png
-          ditto -c -k --keepParent "$APP" shots/EduEye-simulator.zip
+          sleep 45
+          xcrun simctl io "$DEVICE" screenshot shots/arabic-dark.png
+          # The app must be still running.
+          xcrun simctl spawn "$DEVICE" launchctl list | grep co.edueye.app
       - uses: actions/upload-artifact@v4
         if: always()
         with:
