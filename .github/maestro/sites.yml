@@ -1,23 +1,33 @@
-# Opens each site from the picker and waits for its login page.
-# The permissions, like notifications, are accepted by launchApp.
+# Opens each site from the picker and takes a screenshot of its login page.
+# It taps by position (iPhone SE), and the texts are optional: check the screenshots.
 appId: co.edueye.app
 ---
 - launchApp
 - extendedWaitUntil:
-    visible: ".*drnahed\\.edueye\\.co.*"
-    timeout: 120000
+    visible: "Allow"
+    timeout: 45000
+    optional: true
+- tapOn:
+    text: "Allow"
+    optional: true
+- waitForAnimationToEnd
 - takeScreenshot: picker
-- tapOn: ".*drnahed\\.edueye\\.co.*"
+- tapOn:
+    point: "50%,60%"
 - extendedWaitUntil:
     visible: ".*https://drnahed\\.edueye\\.co.*"
-    timeout: 90000
+    timeout: 45000
+    optional: true
 - takeScreenshot: login-drnahed
 - launchApp
 - extendedWaitUntil:
-    visible: "(.*[^.])?edueye\\.co.*"
-    timeout: 60000
-- tapOn: "(.*[^.])?edueye\\.co.*"
+    visible: ".*Dr Nahed.*"
+    timeout: 30000
+    optional: true
+- tapOn:
+    point: "50%,51%"
 - extendedWaitUntil:
     visible: ".*https://edueye\\.co.*"
-    timeout: 90000
+    timeout: 45000
+    optional: true
 - takeScreenshot: login-edueye

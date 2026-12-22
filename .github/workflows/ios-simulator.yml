@@ -83,6 +83,11 @@ jobs:
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME_17_arm64}"
           cd shots
+          # What the test tool sees, to find out why a text isn't found.
+          xcrun simctl launch "$DEVICE" co.edueye.app
+          sleep 40
+          xcrun simctl io "$DEVICE" screenshot first-launch.png
+          "$RUNNER_TEMP/maestro/bin/maestro" --device "$DEVICE" hierarchy > hierarchy.txt || true
           "$RUNNER_TEMP/maestro/bin/maestro" --device "$DEVICE" test --debug-output maestro ../.github/maestro/sites.yml
       - name: Open it in Arabic and dark mode
         if: always() && env.DEVICE != ''
@@ -104,4 +109,5 @@ jobs:
         with:
           name: ios-simulator-${{ matrix.os }}
           path: shots
+          include-hidden-files: true
           if-no-files-found: ignore
