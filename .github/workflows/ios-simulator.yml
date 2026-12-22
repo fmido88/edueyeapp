@@ -17,7 +17,12 @@ concurrency:
 jobs:
   build:
     if: github.repository == 'fmido88/edueyeapp'
-    runs-on: macos-15
+    # Runners of one kind are sometimes all busy, so use two kinds.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
 
     steps:
@@ -74,6 +79,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-simulator
+          name: ios-simulator-${{ matrix.os }}
           path: shots
           if-no-files-found: ignore
