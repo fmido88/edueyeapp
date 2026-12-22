@@ -23,12 +23,16 @@ import { CoreSites, CoreSitesReadingStrategy } from '@services/sites';
 import { CoreSync, CoreSyncResult } from '@services/sync';
 import { CoreWSError } from '@classes/errors/wserror';
 import { makeSingleton, Translate } from '@singletons';
-import { CoreEvents } from '@singletons/events';
+import { CoreEvents } from '@static/events';
 import { AddonModFeedback, AddonModFeedbackWSFeedback } from './feedback';
 import { AddonModFeedbackOffline, AddonModFeedbackOfflineResponse } from './feedback-offline';
-import { AddonModFeedbackPrefetchHandler, AddonModFeedbackPrefetchHandlerService } from './handlers/prefetch';
-import { ADDON_MOD_FEEDBACK_AUTO_SYNCED, ADDON_MOD_FEEDBACK_COMPONENT } from '../constants';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import {
+    ADDON_MOD_FEEDBACK_AUTO_SYNCED,
+    ADDON_MOD_FEEDBACK_COMPONENT,
+    ADDON_MOD_FEEDBACK_COMPONENT_LEGACY,
+    ADDON_MOD_FEEDBACK_MODNAME,
+} from '../constants';
+import { CorePromiseUtils } from '@static/promise-utils';
 
 /**
  * Service to sync feedbacks.
@@ -45,8 +49,7 @@ export class AddonModFeedbackSyncProvider extends CoreCourseActivitySyncBaseProv
     /**
      * @inheritdoc
      */
-    prefetchAfterUpdate(
-        prefetchHandler: AddonModFeedbackPrefetchHandlerService,
+    prefetchModuleAfterUpdate(
         module: CoreCourseAnyModuleData,
         courseId: number,
         regex?: RegExp,
@@ -54,14 +57,14 @@ export class AddonModFeedbackSyncProvider extends CoreCourseActivitySyncBaseProv
     ): Promise<boolean> {
         regex = regex || /^.*files$|^timers/;
 
-        return super.prefetchAfterUpdate(prefetchHandler, module, courseId, regex, siteId);
+        return super.prefetchModuleAfterUpdate(module, courseId, regex, siteId);
     }
 
     /**
      * Try to synchronize all the feedbacks in a certain site or in all sites.
      *
      * @param siteId Site ID to sync. If not defined, sync all sites.
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
     syncAllFeedbacks(siteId?: string, force?: boolean): Promise<void> {
@@ -71,7 +74,7 @@ export class AddonModFeedbackSyncProvider extends CoreCourseActivitySyncBaseProv
     /**
      * Sync all pending feedbacks on a site.
      *
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @param siteId Site ID to sync. If not defined, sync all sites.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
@@ -162,7 +165,9 @@ export class AddonModFeedbackSyncProvider extends CoreCourseActivitySyncBaseProv
         };
 
         // Sync offline logs.
-        await CorePromiseUtils.ignoreErrors(CoreCourseLogHelper.syncActivity(ADDON_MOD_FEEDBACK_COMPONENT, feedbackId, siteId));
+        await CorePromiseUtils.ignoreErrors(
+            CoreCourseLogHelper.syncActivity(ADDON_MOD_FEEDBACK_COMPONENT_LEGACY, feedbackId, siteId),
+        );
 
         // Get offline responses to be sent.
         const responses = await CorePromiseUtils.ignoreErrors(AddonModFeedbackOffline.getFeedbackResponses(feedbackId, siteId));
@@ -223,9 +228,9 @@ export class AddonModFeedbackSyncProvider extends CoreCourseActivitySyncBaseProv
         if (result.updated) {
             // Data has been sent to server, update data.
             try {
-                const module = await CoreCourse.getModuleBasicInfoByInstance(feedbackId, 'feedback', { siteId });
+                const module = await CoreCourse.getModuleBasicInfoByInstance(feedbackId, ADDON_MOD_FEEDBACK_MODNAME, { siteId });
 
-                await this.prefetchAfterUpdate(AddonModFeedbackPrefetchHandler.instance, module, courseId, undefined, siteId);
+                await this.prefetchModuleAfterUpdate(module, courseId, undefined, siteId);
             } catch {
                 // Ignore errors.
             }
@@ -302,7 +307,7 @@ export type AddonModFeedbackAutoSyncData = {
     warnings: string[];
 };
 
-declare module '@singletons/events' {
+declare module '@static/events' {
 
     /**
      * Augment CoreEventsData interface with events specific to this service.

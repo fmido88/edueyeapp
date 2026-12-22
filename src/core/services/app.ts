@@ -15,19 +15,18 @@
 import { Injectable } from '@angular/core';
 
 import { CoreAppDB, CoreAppSchema } from './app-db';
-import { CoreEvents } from '@singletons/events';
+import { CoreEvents } from '@static/events';
 import { SQLiteDB } from '@classes/sqlitedb';
 import { makeSingleton, StatusBar } from '@singletons';
-import { CoreLogger } from '@singletons/logger';
-import { CoreColors } from '@singletons/colors';
+import { CoreLogger } from '@static/logger';
+import { CoreColors } from '@static/colors';
 import { CoreRedirectPayload } from './navigator';
 import { CorePromisedValue } from '@classes/promised-value';
 import { Subscription } from 'rxjs';
 import { CorePlatform } from '@services/platform';
-import { CoreKeyboard } from '@singletons/keyboard';
-import { CoreNetwork } from './network';
-import { CoreSSO } from '@singletons/sso';
-import { CoreRedirectData, CoreRedirects } from '@singletons/redirects';
+import { CoreKeyboard } from '@static/keyboard';
+import { CoreSSO } from '@static/sso';
+import { CoreRedirectData, CoreRedirects } from '@static/redirects';
 import { MAIN_MENU_VISIBILITY_UPDATED_EVENT } from '@features/mainmenu/constants';
 
 /**
@@ -47,20 +46,10 @@ export class CoreAppProvider {
     }
 
     /**
-     * Returns whether the user agent is controlled by automation. I.e. Behat testing.
-     *
-     * @returns True if the user agent is controlled by automation, false otherwise.
-     * @deprecated since 4.4. Use CorePlatform.isAutomated() instead.
-     */
-    static isAutomated(): boolean {
-        return CorePlatform.isAutomated();
-    }
-
-    /**
      * Returns the forced timezone to use. Timezone is forced for automated tests.
      *
      * @returns Timezone. Undefined to use the user's timezone.
-     * @deprecated since 5.0. Use CoreTime.getForcedTimezone() instead.
+     * @deprecated since 5.0. Not needed anymore, now the dayjs wrapper will automatically set the timezone when testing.
      */
     static getForcedTimezone(): string | undefined {
         // Use the same timezone forced for LMS in tests.
@@ -90,7 +79,7 @@ export class CoreAppProvider {
     /**
      * Closes the keyboard.
      *
-     * @deprecated sinde 4.5.0. Use CoreKeyboard.closeKeyboard instead.
+     * @deprecated since 4.5.0. Use CoreKeyboard.closeKeyboard instead.
      */
     closeKeyboard(): void {
         CoreKeyboard.close();
@@ -104,11 +93,11 @@ export class CoreAppProvider {
      */
     getAppStoreUrl(storesConfig: CoreStoreConfig): string | undefined {
         if (CorePlatform.isIOS() && storesConfig.ios) {
-            return 'itms-apps://itunes.apple.com/app/' + storesConfig.ios;
+            return `itms-apps://itunes.apple.com/app/${storesConfig.ios}`;
         }
 
         if (CorePlatform.isAndroid() && storesConfig.android) {
-            return 'market://details?id=' + storesConfig.android;
+            return `market://details?id=${storesConfig.android}`;
         }
 
         if (CorePlatform.isMobile() && storesConfig.mobile) {
@@ -157,17 +146,6 @@ export class CoreAppProvider {
      */
     isWide(): boolean {
         return CorePlatform.isWide();
-    }
-
-    /**
-     * Returns whether we are online.
-     *
-     * @returns Whether the app is online.
-     * @deprecated since 4.1. Use CoreNetwork instead.
-     * Keeping this a bit more to avoid plugins breaking.
-     */
-    isOnline(): boolean {
-        return CoreNetwork.isOnline();
     }
 
     /**

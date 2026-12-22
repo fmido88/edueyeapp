@@ -14,7 +14,7 @@
 
 import { Injectable } from '@angular/core';
 
-import { CoreArray } from '@singletons/array';
+import { CoreArray } from '@static/array';
 import { makeSingleton } from '@singletons';
 import { AddonMessageOutputDelegate } from '@addons/messageoutput/services/messageoutput-delegate';
 import {
@@ -25,12 +25,12 @@ import {
     AddonNotificationsPreferencesNotification,
     AddonNotificationsPreferencesNotificationProcessor,
     AddonNotificationsPreferencesProcessor,
-    AddonNotificationsProvider,
 } from './notifications';
-import { CoreEvents } from '@singletons/events';
+import { CoreEvents } from '@static/events';
 import { AddonNotificationsPushNotification } from './handlers/push-click';
-import { CoreTimeUtils } from '@services/utils/time';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CoreTime } from '@static/time';
+import { CorePromiseUtils } from '@static/promise-utils';
+import { ADDONS_NOTIFICATIONS_READ_CHANGED_EVENT } from '../constants';
 
 /**
  * Service that provides some helper functions for notifications.
@@ -102,6 +102,7 @@ export class AddonNotificationsHelperProvider {
      * Mark notification as read, trigger event and invalidate data.
      *
      * @param notification Notification object.
+     * @param siteId Site ID. If not defined, current site.
      * @returns Promise resolved when done.
      */
     async markNotificationAsRead(
@@ -113,7 +114,7 @@ export class AddonNotificationsHelperProvider {
             return false;
         }
 
-        const notifId = 'savedmessageid' in notification ? notification.savedmessageid || notification.id : notification.id;
+        const notifId = 'savedmessageid' in notification ? Number(notification.savedmessageid) || notification.id : notification.id;
         if (!notifId) {
             return false;
         }
@@ -122,7 +123,7 @@ export class AddonNotificationsHelperProvider {
 
         await CorePromiseUtils.ignoreErrors(AddonNotifications.markNotificationRead(notifId, siteId));
 
-        const time = CoreTimeUtils.timestamp();
+        const time = CoreTime.timestamp();
         if ('read' in notification) {
             notification.read = true;
             notification.timeread = time;
@@ -130,7 +131,7 @@ export class AddonNotificationsHelperProvider {
 
         await CorePromiseUtils.ignoreErrors(AddonNotifications.invalidateNotificationsList());
 
-        CoreEvents.trigger(AddonNotificationsProvider.READ_CHANGED_EVENT, {
+        CoreEvents.trigger(ADDONS_NOTIFICATIONS_READ_CHANGED_EVENT, {
             id: notifId,
             time,
         }, siteId);

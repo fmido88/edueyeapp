@@ -16,10 +16,10 @@ import { Injectable } from '@angular/core';
 import { CorePushNotificationsClickHandler } from '@features/pushnotifications/services/push-delegate';
 import { CorePushNotificationsNotificationBasicData } from '@features/pushnotifications/services/pushnotifications';
 import { CoreNavigator } from '@services/navigator';
-import { CoreUtils } from '@singletons/utils';
+import { CoreUtils } from '@static/utils';
 import { makeSingleton } from '@singletons';
 import { AddonMessages } from '../messages';
-import { ADDON_MESSAGES_PAGE_NAME } from '@addons/messages/constants';
+import { ADDON_MESSAGES_PAGE_NAME, ADDONS_MESSAGES_MENU_FEATURE_NAME } from '@addons/messages/constants';
 
 /**
  * Handler for messaging push notifications clicks.
@@ -29,7 +29,7 @@ export class AddonMessagesPushClickHandlerService implements CorePushNotificatio
 
     name = 'AddonMessagesPushClickHandler';
     priority = 200;
-    featureName = 'CoreMainMenuDelegate_AddonMessages';
+    featureName = ADDONS_MESSAGES_MENU_FEATURE_NAME;
 
     /**
      * Check if a notification click is handled by this handler.
@@ -53,20 +53,11 @@ export class AddonMessagesPushClickHandlerService implements CorePushNotificatio
      * @returns Promise resolved when done.
      */
     async handleClick(notification: AddonMessagesPushNotificationData): Promise<void> {
-        try {
-            await AddonMessages.invalidateDiscussionsCache(notification.site);
-        } catch {
-            // Ignore errors.
-        }
-
-        // Check if group messaging is enabled, to determine which page should be loaded.
-        const enabled = await AddonMessages.isGroupMessagingEnabledInSite(notification.site);
-
         let conversationId: number | undefined;
         let userId: number | undefined;
 
         // Check if we have enough information to open the conversation.
-        if (notification.convid && enabled) {
+        if (notification.convid) {
             conversationId = Number(notification.convid);
         } else if (notification.userfromid) {
             userId = Number(notification.userfromid);

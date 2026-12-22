@@ -1,4 +1,4 @@
-@core_policy @app @tool @tool_policy @javascript @lms_from4.4
+@app_parallel_run_legal @core_policy @app @tool @tool_policy @javascript @lms_from4.4
 Feature: Test accepting pending policies on signup
 
   Background:
@@ -28,9 +28,7 @@ Feature: Test accepting pending policies on signup
     When I close the browser tab opened by the app
     And I press "I have read and agree to the Site policy agreement" in the app
     And I press "Continue" in the app
-    Then I should be able to press "User account" in the app
-
-    When I press "User account" in the app
+    And I press the user menu button in the app
     Then I should not find "Policies and agreements" in the app
 
   Scenario: Accept policy using tool_policy
@@ -67,7 +65,7 @@ Feature: Test accepting pending policies on signup
     And I should find "Content opt own page" in the app
     But I should not be able to press "Continue" in the app
 
-    When I press "No thanks, I decline Optional policy own page" in the app
+    When I press "I don't agree to the Optional policy own page" in the app
     And I press "Continue" in the app
     Then I should find "Policy 1 out of 2" in the app
     And I should find "Mandatory policy consent page" in the app
@@ -80,7 +78,7 @@ Feature: Test accepting pending policies on signup
     And I should find "Optional policy consent page" in the app
     And I should find "Summ opt consent page" in the app
     And I should find "Content opt consent page" in the app
-    But I should not find "No thanks, I decline" in the app
+    But I should not find "I don't agree to the" in the app
 
     When I press "Next" in the app
     Then I should find "Please agree to the following policies" in the app
@@ -116,7 +114,7 @@ Feature: Test accepting pending policies on signup
     # This is currently not possible with the current step to create policies.
 
     # View policies and agreements. Do it in this Scenario because there is no generator to set acceptances.
-    When I press "User account" in the app
+    When I press the user menu button in the app
     And I press "Policies and agreements" in the app
     Then I should find "Mandatory policy own page" in the app
     And I should find "Optional policy own page" in the app
@@ -155,7 +153,7 @@ Feature: Test accepting pending policies on signup
     # Test tablet view now.
     When I go back in the app
     And I change viewport size to "1200x640" in the app
-    And I press "User account" in the app
+    And I press the user menu button in the app
     And I press "Policies and agreements" in the app
     Then I should find "Mandatory policy own page" in the app
     And I should find "Optional policy own page" in the app

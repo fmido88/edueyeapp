@@ -17,9 +17,9 @@ import { toBoolean } from '@/core/transforms/boolean';
 import { Component, OnInit, Input } from '@angular/core';
 import { FileEntry } from '@awesome-cordova-plugins/file/ngx';
 
-import { CoreFileUtils } from '@singletons/file-utils';
+import { CoreFileUtils } from '@static/file-utils';
 import { ModalController, Translate } from '@singletons';
-import { CoreSharedFilesComponentsModule } from '../components.module';
+import { CoreSharedFilesListComponent } from '../list/list';
 
 /**
  * Modal to display the list of shared files.
@@ -27,10 +27,9 @@ import { CoreSharedFilesComponentsModule } from '../components.module';
 @Component({
     selector: 'core-shared-files-list-modal',
     templateUrl: 'list-modal.html',
-    standalone: true,
     imports: [
         CoreSharedModule,
-        CoreSharedFilesComponentsModule,
+        CoreSharedFilesListComponent,
     ],
 })
 export class CoreSharedFilesListModalComponent implements OnInit {

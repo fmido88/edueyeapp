@@ -14,12 +14,12 @@
 
 import { Injectable, Type } from '@angular/core';
 
-import { AuthEmailSignupProfileField } from '@features/login/services/login-helper';
+import { AuthEmailSignupProfileField } from '@features/login/services/signup';
 import { CoreUserProfileField } from '@features/user/services/user';
 import { CoreUserProfileFieldHandler, CoreUserProfileFieldHandlerData } from '@features/user/services/user-profile-field-delegate';
-import { CoreFormFields } from '@singletons/form';
+import { CoreFormFields } from '@static/form';
 import { makeSingleton } from '@singletons';
-import moment from 'moment-timezone';
+import { dayjs } from '@/core/utils/dayjs';
 
 /**
  * Datetime user profile field handlers.
@@ -31,22 +31,14 @@ export class AddonUserProfileFieldDatetimeHandlerService implements CoreUserProf
     type = 'datetime';
 
     /**
-     * Whether or not the handler is enabled on a site level.
-     *
-     * @returns Promise resolved with true if enabled.
+     * @inheritdoc
      */
     async isEnabled(): Promise<boolean> {
         return true;
     }
 
     /**
-     * Get the data to send for the field based on the input data.
-     *
-     * @param field User field to get the data for.
-     * @param signup True if user is in signup page.
-     * @param registerAuth Register auth method. E.g. 'email'.
-     * @param formValues Form Values.
-     * @returns Data to send for the field.
+     * @inheritdoc
      */
     async getData(
         field: AuthEmailSignupProfileField | CoreUserProfileField,
@@ -54,13 +46,13 @@ export class AddonUserProfileFieldDatetimeHandlerService implements CoreUserProf
         registerAuth: string,
         formValues: CoreFormFields,
     ): Promise<CoreUserProfileFieldHandlerData | undefined> {
-        const name = 'profile_field_' + field.shortname;
+        const name = `profile_field_${field.shortname}`;
 
         if (formValues[name]) {
             return {
                 type: 'datetime',
-                name: 'profile_field_' + field.shortname,
-                value: moment(<string> formValues[name]).unix(),
+                name: `profile_field_${field.shortname}`,
+                value: dayjs(<string> formValues[name]).unix(),
             };
         }
     }
@@ -68,11 +60,11 @@ export class AddonUserProfileFieldDatetimeHandlerService implements CoreUserProf
     /**
      * @inheritdoc
      */
-        async getComponent(): Promise<Type<unknown>> {
-            const { AddonUserProfileFieldDatetimeComponent } = await import('../../component/datetime');
+    async getComponent(): Promise<Type<unknown>> {
+        const { AddonUserProfileFieldDatetimeComponent } = await import('../../component/datetime');
 
-            return AddonUserProfileFieldDatetimeComponent;
-        }
+        return AddonUserProfileFieldDatetimeComponent;
+    }
 
 }
 

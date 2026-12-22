@@ -22,7 +22,7 @@ import {
 } from '@addons/mod/workshop/services/workshop';
 import { Injectable, Type } from '@angular/core';
 import { Translate, makeSingleton } from '@singletons';
-import { CoreFormFields } from '@singletons/form';
+import { CoreFormFields } from '@static/form';
 import { AddonModWorkshopAssessmentStrategyRubricHandlerService } from './handler';
 
 /**
@@ -59,7 +59,7 @@ export class AddonModWorkshopAssessmentStrategyRubricHandlerLazyService
 
             originalValues[n] = {};
             originalValues[n].chosenlevelid = form.current[n].chosenlevelid || '';
-            originalValues[n].number = field.number; // eslint-disable-line id-blacklist
+            originalValues[n].number = field.number; // eslint-disable-line id-denylist
         });
 
         return originalValues;
@@ -96,14 +96,14 @@ export class AddonModWorkshopAssessmentStrategyRubricHandlerLazyService
             if (idx < form.dimenssionscount) {
                 const id = parseInt(currentValues[idx].chosenlevelid, 10);
                 if (!isNaN(id) && id >= 0) {
-                    data['chosenlevelid__idx_' + idx] = id;
+                    data[`chosenlevelid__idx_${idx}`] = id;
                 } else {
-                    errors['chosenlevelid_' + idx] = Translate.instant('addon.mod_workshop_assessment_rubric.mustchooseone');
+                    errors[`chosenlevelid_${idx}`] = Translate.instant('addon.mod_workshop_assessment_rubric.mustchooseone');
                     hasErrors = true;
                 }
 
-                data['gradeid__idx_' + idx] = parseInt(form.current[idx].gradeid, 10) || 0;
-                data['dimensionid__idx_' + idx] = parseInt(field.dimensionid, 10);
+                data[`gradeid__idx_${idx}`] = parseInt(form.current[idx].gradeid, 10) || 0;
+                data[`dimensionid__idx_${idx}`] = parseInt(field.dimensionid, 10);
             }
         });
 

@@ -26,18 +26,24 @@ import { CoreNavigator } from '@services/navigator';
 import { CoreScreen } from '@services/screen';
 import { CoreSites } from '@services/sites';
 import { CoreErrorObject } from '@services/error-helper';
-import { CoreOpener } from '@singletons/opener';
+import { CoreOpener } from '@static/opener';
 import { Translate } from '@singletons';
-import { CoreTime } from '@singletons/time';
+import { CoreTime } from '@static/time';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { CoreAlerts } from '@services/overlays/alerts';
+import { CoreSharedModule } from '@/core/shared.module';
+import { CoreReportBuilderReportColumnComponent } from '../report-column/report-column';
 
 @Component({
     selector: 'core-report-builder-report-detail',
     templateUrl: './report-detail.html',
     styleUrl: './report-detail.scss',
+    imports: [
+        CoreSharedModule,
+        CoreReportBuilderReportColumnComponent,
+    ],
 })
 export class CoreReportBuilderReportDetailComponent implements OnInit {
 

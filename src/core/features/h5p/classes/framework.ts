@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { CoreSites } from '@services/sites';
-import { CoreText } from '@singletons/text';
+import { CoreText } from '@static/text';
 import { CoreH5P } from '@features/h5p/services/h5p';
 import {
     CoreH5PCore,
@@ -56,8 +56,9 @@ import { SubPartial } from '@/core/utils/types';
 import { CoreH5PMissingDependenciesError } from './errors/missing-dependencies-error';
 import { CoreFilepool } from '@services/filepool';
 import { CoreFileHelper } from '@services/file-helper';
-import { CoreUrl, CoreUrlPartNames } from '@singletons/url';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CoreUrl, CoreUrlPartNames } from '@static/url';
+import { CorePromiseUtils } from '@static/promise-utils';
+import { CoreArray } from '@static/array';
 
 /**
  * Equivalent to Moodle's implementation of H5PFrameworkInterface.
@@ -353,7 +354,7 @@ export class CoreH5PFramework {
 
         try {
             return await this.contentTables[siteId].getOne({ foldername: folderName });
-        } catch (error) {
+        } catch {
             // Cannot get folder name, the h5p file was probably deleted. Just use the URL.
             return await this.contentTables[siteId].getOne({ fileurl: fileUrl });
         }
@@ -395,6 +396,7 @@ export class CoreH5PFramework {
      * Get the latest library version.
      *
      * @param machineName The library's machine name.
+     * @param siteId The site ID. If not defined, current site.
      * @returns Promise resolved with the latest library version data.
      */
     async getLatestLibraryVersion(machineName: string, siteId?: string): Promise<CoreH5PLibraryParsedDBRecord> {
@@ -416,7 +418,7 @@ export class CoreH5PFramework {
             if (records && records[0]) {
                 return this.parseLibDBData(records[0]);
             }
-        } catch (error) {
+        } catch {
             // Library not found.
         }
 
@@ -498,7 +500,7 @@ export class CoreH5PFramework {
             const library = await this.getLibrary(machineName, majorVersion, minorVersion, siteId);
 
             return library.id || undefined;
-        } catch (error) {
+        } catch {
             return undefined;
         }
     }
@@ -616,7 +618,7 @@ export class CoreH5PFramework {
      * @param searchParam The library parameter (Default: 'path').
      * @returns Library parameter values separated by ', '
      */
-    libraryParameterValuesToCsv(libraryData: CoreH5PLibraryBeingSaved, key: string, searchParam: string = 'path'): string {
+    libraryParameterValuesToCsv(libraryData: CoreH5PLibraryBeingSaved, key: string, searchParam = 'path'): string {
         if (libraryData[key] !== undefined) {
             const parameterValues: string[] = [];
 
@@ -648,21 +650,15 @@ export class CoreH5PFramework {
                         'l1.majorversion AS majorVersion, l1.minorversion AS minorVersion, ' +
                         'l1.patchversion AS patchVersion, l1.addto AS addTo, ' +
                         'l1.preloadedjs AS preloadedJs, l1.preloadedcss AS preloadedCss ' +
-                    'FROM ' + LIBRARIES_TABLE_NAME + ' l1 ' +
-                    'LEFT JOIN ' + LIBRARIES_TABLE_NAME + ' l2 ON l1.machinename = l2.machinename AND (' +
+                    `FROM ${LIBRARIES_TABLE_NAME} l1 ` +
+                    `LEFT JOIN ${LIBRARIES_TABLE_NAME} l2 ON l1.machinename = l2.machinename AND (` +
                         'l1.majorversion < l2.majorversion OR (l1.majorversion = l2.majorversion AND ' +
                         'l1.minorversion < l2.minorversion)) ' +
                     'WHERE l1.addto IS NOT NULL AND l2.machinename IS NULL';
 
-        const result = await db.execute(query);
+        const addons = await db.getRecordsSql<LibraryAddonDBData>(query);
 
-        const addons: CoreH5PLibraryAddonData[] = [];
-
-        for (let i = 0; i < result.rows.length; i++) {
-            addons.push(this.parseLibAddonData(result.rows.item(i)));
-        }
-
-        return addons;
+        return addons.map((addon) => this.parseLibAddonData(addon));
     }
 
     /**
@@ -697,7 +693,7 @@ export class CoreH5PFramework {
             disable: null,
             folderName: contentData.foldername,
             title: libData.title,
-            slug: CoreH5PCore.slugify(libData.title) + '-' + contentData.id,
+            slug: `${CoreH5PCore.slugify(libData.title)}-${contentData.id}`,
             filtered: contentData.filtered,
             libraryId: libData.id,
             libraryName: libData.machinename,
@@ -728,24 +724,30 @@ export class CoreH5PFramework {
      *
      * @param id Content ID.
      * @param type The dependency type.
+     * @param siteId Site ID. If not defined, current site.
      * @returns Content dependencies, indexed by machine name.
      */
     async loadContentDependencies(
         id: number,
         type?: string,
         siteId?: string,
-    ): Promise<{[machineName: string]: CoreH5PContentDependencyData}> {
+    ): Promise<{ [machineName: string]: CoreH5PContentDependencyData }> {
 
         const db = await CoreSites.getSiteDb(siteId);
 
-        let query = 'SELECT hl.id AS libraryId, hl.machinename AS machineName, ' +
-                        'hl.majorversion AS majorVersion, hl.minorversion AS minorVersion, ' +
-                        'hl.patchversion AS patchVersion, hl.preloadedcss AS preloadedCss, ' +
-                        'hl.preloadedjs AS preloadedJs, hcl.dropcss AS dropCss, ' +
-                        'hcl.dependencytype as dependencyType ' +
-                    'FROM ' + CONTENTS_LIBRARIES_TABLE_NAME + ' hcl ' +
-                    'JOIN ' + LIBRARIES_TABLE_NAME + ' hl ON hcl.libraryid = hl.id ' +
-                    'WHERE hcl.h5pid = ?';
+        let query = `SELECT
+            hl.id AS libraryId,
+            hl.machinename AS machineName,
+            hl.majorversion AS majorVersion,
+            hl.minorversion AS minorVersion,
+            hl.patchversion AS patchVersion,
+            hl.preloadedcss AS preloadedCss,
+            hl.preloadedjs AS preloadedJs,
+            hcl.dropcss AS dropCss,
+            hcl.dependencytype as dependencyType
+        FROM ${CONTENTS_LIBRARIES_TABLE_NAME} hcl
+        JOIN ${LIBRARIES_TABLE_NAME} hl ON hcl.libraryid = hl.id
+        WHERE hcl.h5pid = ?`;
 
         const queryArgs: (string | number)[] = [];
         queryArgs.push(id);
@@ -757,17 +759,9 @@ export class CoreH5PFramework {
 
         query += ' ORDER BY hcl.weight';
 
-        const result = await db.execute(query, queryArgs);
+        const dependencies = await db.getRecordsSql<CoreH5PContentDependencyData>(query, queryArgs);
 
-        const dependencies: {[machineName: string]: CoreH5PContentDependencyData} = {};
-
-        for (let i = 0; i < result.rows.length; i++) {
-            const dependency = result.rows.item(i);
-
-            dependencies[dependency.machineName] = dependency;
-        }
-
-        return dependencies;
+        return CoreArray.toObject(dependencies, 'machineName');
     }
 
     /**
@@ -809,11 +803,16 @@ export class CoreH5PFramework {
         };
 
         // Now get the dependencies.
-        const sql = 'SELECT hl.id, hl.machinename, hl.majorversion, hl.minorversion, hll.dependencytype ' +
-                'FROM ' + LIBRARY_DEPENDENCIES_TABLE_NAME + ' hll ' +
-                'JOIN ' + LIBRARIES_TABLE_NAME + ' hl ON hll.requiredlibraryid = hl.id ' +
-                'WHERE hll.libraryid = ? ' +
-                'ORDER BY hl.id ASC';
+        const sql = `SELECT
+            hl.id,
+            hl.machinename,
+            hl.majorversion,
+            hl.minorversion,
+            hll.dependencytype
+        FROM ${LIBRARY_DEPENDENCIES_TABLE_NAME} hll
+        JOIN ${LIBRARIES_TABLE_NAME} hl ON hll.requiredlibraryid = hl.id
+        WHERE hll.libraryid = ?
+        ORDER BY hl.id ASC`;
 
         const sqlParams = [
             library.id,
@@ -821,18 +820,17 @@ export class CoreH5PFramework {
 
         const db = await CoreSites.getSiteDb(siteId);
 
-        const result = await db.execute(sql, sqlParams);
+        const dependencies = await db.getRecordsSql<LibraryDependency>(sql, sqlParams);
 
-        for (let i = 0; i < result.rows.length; i++) {
-            const dependency: LibraryDependency = result.rows.item(i);
-            const key = dependency.dependencytype + 'Dependencies';
+        dependencies.forEach((dependency) => {
+            const key = `${dependency.dependencytype}Dependencies`;
 
             libraryData[key].push({
                 machineName: dependency.machinename,
                 majorVersion: dependency.majorversion,
                 minorVersion: dependency.minorversion,
             });
-        }
+        });
 
         return libraryData;
     }
@@ -889,7 +887,7 @@ export class CoreH5PFramework {
      */
     async saveCachedAssets(
         hash: string,
-        dependencies: {[machineName: string]: CoreH5PContentDependencyData},
+        dependencies: { [machineName: string]: CoreH5PContentDependencyData },
         folderName: string,
         siteId?: string,
     ): Promise<void> {
@@ -1020,7 +1018,7 @@ export class CoreH5PFramework {
      */
     async saveLibraryUsage(
         id: number,
-        librariesInUse: {[key: string]: CoreH5PContentDepsTreeDependency},
+        librariesInUse: { [key: string]: CoreH5PContentDepsTreeDependency },
         siteId?: string,
     ): Promise<void> {
         const targetSiteId = siteId ?? CoreSites.getCurrentSiteId();

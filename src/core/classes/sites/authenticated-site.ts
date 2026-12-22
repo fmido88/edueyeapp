@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { CoreSSO } from '@singletons/sso';
+import { CoreSSO } from '@static/sso';
 import { CoreNetwork } from '@services/network';
-import { CoreEventData, CoreEvents } from '@singletons/events';
+import { CoreEventData, CoreEvents } from '@static/events';
 import {
     CoreWS,
     CoreWSPreSets,
@@ -22,12 +22,18 @@ import {
     CoreWSTypeExpected,
 } from '@services/ws';
 import { CoreToasts, ToastDuration } from '@services/overlays/toasts';
-import { CoreText } from '@singletons/text';
-import { CoreUtils } from '@singletons/utils';
-import { CoreCacheUpdateFrequency, CoreConstants, MINIMUM_MOODLE_VERSION, MOODLE_RELEASES } from '@/core/constants';
+import { CoreText } from '@static/text';
+import { CoreUtils } from '@static/utils';
+import {
+    CoreCacheUpdateFrequency,
+    CoreConstants,
+    CoreTimeConstants,
+    MINIMUM_MOODLE_VERSION,
+    MOODLE_RELEASES,
+} from '@/core/constants';
 import { CoreError } from '@classes/errors/error';
 import { CoreWSError } from '@classes/errors/wserror';
-import { CoreLogger } from '@singletons/logger';
+import { CoreLogger } from '@static/logger';
 import { Translate } from '@singletons';
 import { CoreLang, CoreLangFormat } from '@services/lang';
 import { CoreSites, CoreSitesReadingStrategy } from '@services/sites';
@@ -37,14 +43,21 @@ import { Observable, ObservableInput, ObservedValueOf, OperatorFunction, Subject
 import { finalize, map, mergeMap } from 'rxjs/operators';
 import { CoreSiteError } from '@classes/errors/siteerror';
 import { CoreUserAuthenticatedSupportConfig } from '@features/user/classes/support/authenticated-support-config';
-import { CoreSiteInfo, CoreSiteInfoResponse, CoreSitePublicConfigResponse, CoreUnauthenticatedSite } from './unauthenticated-site';
+import {
+    CoreSiteInfo,
+    CoreSiteInfoResponse,
+    CoreSitePublicConfigResponse,
+    CoreUnauthenticatedSite,
+    CoreWSOverride,
+} from './unauthenticated-site';
 import { Md5 } from 'ts-md5';
 import { CoreSiteWSCacheRecord } from '@services/database/sites';
-import { CoreErrorLogs } from '@singletons/error-logs';
-import { CoreWait } from '@singletons/wait';
-import { CorePromiseUtils } from '@singletons/promise-utils';
-import { CoreObject } from '@singletons/object';
-import { CoreArray } from '@singletons/array';
+import { CoreErrorLogs } from '@static/error-logs';
+import { CoreWait } from '@static/wait';
+import { CorePromiseUtils } from '@static/promise-utils';
+import { CoreObject } from '@static/object';
+import { CoreArray } from '@static/array';
+import { CoreBrowser } from '@static/browser';
 
 /**
  * Class that represents a site (combination of site + user) where the user has authenticated but the site hasn't been validated
@@ -85,10 +98,10 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
 
     // Possible cache update frequencies.
     protected static readonly UPDATE_FREQUENCIES = [
-        CoreConstants.CONFIG.cache_update_frequency_usually || 420000,
-        CoreConstants.CONFIG.cache_update_frequency_often || 1200000,
-        CoreConstants.CONFIG.cache_update_frequency_sometimes || 3600000,
-        CoreConstants.CONFIG.cache_update_frequency_rarely || 43200000,
+        CoreConstants.CONFIG.cache_update_frequency_usually || (CoreTimeConstants.MILLISECONDS_MINUTE * 7),
+        CoreConstants.CONFIG.cache_update_frequency_often || (CoreTimeConstants.MILLISECONDS_MINUTE * 20),
+        CoreConstants.CONFIG.cache_update_frequency_sometimes || CoreTimeConstants.MILLISECONDS_HOUR,
+        CoreConstants.CONFIG.cache_update_frequency_rarely || (CoreTimeConstants.MILLISECONDS_HOUR * 12),
     ];
 
     // WS that we allow to call even if the site is logged out.
@@ -100,7 +113,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
     privateToken?: string;
     infos?: CoreSiteInfo;
 
-    protected logger: CoreLogger;
+    protected logger = CoreLogger.getInstance('CoreAuthenticatedSite');
     protected cleanUnicode = false;
     protected offlineDisabled = false;
     private memoryCache: Record<string, CoreSiteWSCacheRecord> = {};
@@ -124,7 +137,6 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
     ) {
         super(siteUrl, otherData.publicConfig);
 
-        this.logger = CoreLogger.getInstance('CoreAuthenticaedSite');
         this.token = token;
         this.privateToken = otherData.privateToken;
     }
@@ -220,12 +232,25 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
 
     /**
      * Check if current user is Admin.
-     * Works properly since v3.8. See more in: {@link https://tracker.moodle.org/browse/MDL-65550}
+     * Works properly since Moodle 3.8. See more in: {@link https://moodle.atlassian.net/browse/MDL-65550}
      *
      * @returns Whether the user is Admin.
      */
     isAdmin(): boolean {
-        return this.getInfo()?.userissiteadmin ?? false;
+        const info = this.getInfo();
+
+        return (info?.userissiteadmin || info?.usercanchangeconfig) ?? false;
+    }
+
+    /**
+     * Check if current user is Manager.
+     * Works properly since Moodle 5.2. See more in: {@link https://moodle.atlassian.net/browse/MDL-87034}
+     *
+     * @returns Whether the user is Manager. Will return false if cannot be determined.
+     * @since 5.2
+     */
+    isManager(): boolean {
+        return this.getInfo()?.usercanviewconfig ?? false;
     }
 
     /**
@@ -257,7 +282,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      * @param whenUndefined The value to return when the parameter is undefined.
      * @returns Whether can use advanced feature.
      */
-    canUseAdvancedFeature(featureName: string, whenUndefined: boolean = true): boolean {
+    canUseAdvancedFeature(featureName: string, whenUndefined = true): boolean {
         const info = this.getInfo();
 
         if (info?.advancedfeatures === undefined) {
@@ -312,8 +337,8 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      * @returns Promise resolved with the response, rejected with CoreWSError if it fails.
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    read<T = unknown>(method: string, data: any, preSets?: CoreSiteWSPreSets): Promise<T> {
-        return firstValueFrom(this.readObservable<T>(method, data, preSets));
+    async read<T = unknown>(method: string, data: any, preSets?: CoreSiteWSPreSets): Promise<T> {
+        return await firstValueFrom(this.readObservable<T>(method, data, preSets));
     }
 
     /**
@@ -343,8 +368,8 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      * @returns Promise resolved with the response, rejected with CoreWSError if it fails.
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    write<T = unknown>(method: string, data: any, preSets?: CoreSiteWSPreSets): Promise<T> {
-        return firstValueFrom(this.writeObservable<T>(method, data, preSets));
+    async write<T = unknown>(method: string, data: any, preSets?: CoreSiteWSPreSets): Promise<T> {
+        return await firstValueFrom(this.writeObservable<T>(method, data, preSets));
     }
 
     /**
@@ -375,7 +400,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     async request<T = unknown>(method: string, data: any, preSets: CoreSiteWSPreSets): Promise<T> {
-        return firstValueFrom(this.requestObservable<T>(method, data, preSets));
+        return await firstValueFrom(this.requestObservable<T>(method, data, preSets));
     }
 
     /**
@@ -388,7 +413,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      * @description
      *
      * Sends a webservice request to the site. This method will automatically add the
-     * required parameters and pass it on to the low level API in CoreWSProvider.call().
+     * required parameters and pass it on to the low level API in CoreWS.call().
      *
      * Caching is also implemented, when enabled this method will returned a cached version of the request if the
      * data hasn't expired.
@@ -465,8 +490,13 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
         }
 
         const observable = this.performRequest<T>(method, data, preSets, wsPreSets).pipe(
-            // Return a clone of the original object, this may prevent errors if in the callback the object is modified.
-            map((data) => CoreUtils.clone(data)),
+            map((data) => {
+                // Always clone the object because it can be modified when applying patches or in the caller function
+                // and we don't want to store the modified object in cache.
+                const clonedData = CoreUtils.clone(data);
+
+                return this.applyWSOverrides(method, clonedData);
+            }),
         );
 
         this.setOngoingRequest(cacheId, preSets, observable);
@@ -633,8 +663,39 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
             throw new CoreError(Translate.instant('core.cannotconnect'));
         }
 
+        // Helper function to fetch original content if needed.
+        const fetchOriginalIfNeeded = async (response: T) => {
+            const fetchOriginalToo = typeof preSets.fetchOriginalToo === 'function' ?
+                await preSets.fetchOriginalToo(response) :
+                preSets.fetchOriginalToo;
+
+            if (!fetchOriginalToo) {
+                return;
+            }
+
+            await CorePromiseUtils.ignoreErrors(this.getFromWS(
+                method,
+                {
+                    ...data,
+                    moodlewssettingfilter: 'false',
+                    moodlewssettingfileurl: 'false',
+                },
+                {
+                    ...preSets,
+                    filter: false,
+                    rewriteurls: false,
+                },
+                wsPreSets,
+            ));
+        };
+
         try {
             const response = await this.callOrEnqueueWS<T>(method, data, preSets, wsPreSets);
+
+            if (preSets.filter !== false && preSets.saveToCache) {
+                // Fetch original data if needed. Don't block the user for this.
+                fetchOriginalIfNeeded(response);
+            }
 
             if (preSets.saveToCache) {
                 this.saveToCache(method, data, response, preSets);
@@ -706,7 +767,11 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
 
                 if (preSets.saveToCache) {
                     // Save the error instead of deleting the cache entry so the same content is displayed in offline.
-                    this.saveToCache(method, data, error, preSets);
+                    // Create a new error object when storing, otherwise the message is not stored with CoreWSError.
+                    this.saveToCache(method, data, {
+                        ...error,
+                        message: error.message,
+                    }, preSets);
                 }
 
                 throw new CoreWSError(error);
@@ -828,7 +893,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
         preSets: CoreSiteWSPreSets,
         wsPreSets: CoreWSPreSets,
     ): Promise<T> {
-        if (preSets.skipQueue || !this.wsAvailable('tool_mobile_call_external_functions')) {
+        if (preSets.skipQueue || !this.wsAvailable('tool_mobile_call_external_functions') || !this.shouldGroupWSRequests()) {
             return CoreWS.call<T>(method, data, wsPreSets);
         }
 
@@ -916,7 +981,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
                     const match = /^moodlews(setting.*)$/.exec(key);
                     if (match) {
                         if (match[1] == 'settingfilter' || match[1] == 'settingfileurl') {
-                            // Undo special treatment of these settings in CoreWSProvider.convertValuesToString.
+                            // Undo special treatment of these settings in CoreWS.convertValuesToString.
                             value = (value == 'true' ? '1' : '0');
                         } else if (match[1] == 'settinglang') {
                             // Use the lang globally to avoid exceptions with languages not installed.
@@ -937,7 +1002,11 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
                 };
             }),
         };
-        requestsData.moodlewssettinglang = lang;
+
+        // Only force the language if set.
+        if (lang) {
+            requestsData.moodlewssettinglang = CoreLang.getLanguageAppVariant(lang);
+        }
 
         const wsPresets: CoreWSPreSets = {
             siteUrl: this.siteUrl,
@@ -980,7 +1049,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
                     });
                 } else {
                     let responseData = response.data ? CoreText.parseJSON(response.data) : {};
-                    // Match the behaviour of CoreWSProvider.call when no response is expected.
+                    // Match the behaviour of CoreWS.call when no response is expected.
                     const responseExpected = wsPresets.responseExpected === undefined || wsPresets.responseExpected;
                     if (!responseExpected && (responseData == null || responseData === '')) {
                         responseData = {};
@@ -994,13 +1063,22 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
                 CoreErrorLogs.addErrorLog({
                     method: request.method,
                     type: 'CoreSiteError',
-                    message: String(error) ?? '',
+                    message: String(error),
                     time: new Date().getTime(),
                     data: request.data,
                 });
                 request.deferred.reject(error);
             });
         }
+    }
+
+    /**
+     * Check if WS requests should be grouped.
+     *
+     * @returns Whether WS requests should be grouped.
+     */
+    protected shouldGroupWSRequests(): boolean {
+        return !CoreUtils.isFalseOrZero(CoreBrowser.getDevelopmentSetting('GroupWSRequests') ?? true);
     }
 
     /**
@@ -1022,7 +1100,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     protected getCacheId(method: string, data: any): string {
-        return Md5.hashAsciiStr(method + ':' + CoreObject.sortAndStringify(data));
+        return Md5.hashAsciiStr(`${method}:${CoreObject.sortAndStringify(data)}`);
     }
 
     /**
@@ -1056,7 +1134,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
             } else {
                 if (entries.length > 1) {
                     // More than one entry found. Search the one with same ID as this call.
-                    entry = entries.find((entry) => entry.id == id);
+                    entry = entries.find((entry) => entry.id === id);
                 }
 
                 if (!entry) {
@@ -1082,7 +1160,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
             if (preSets.updateInBackground && !CoreConstants.CONFIG.disableCallWSInBackground) {
                 // Use a extended expiration time.
                 const extendedTime = entry.expirationTime +
-                    (CoreConstants.CONFIG.callWSInBackgroundExpirationTime ?? CoreConstants.SECONDS_WEEK * 1000);
+                    (CoreConstants.CONFIG.callWSInBackgroundExpirationTime ?? CoreTimeConstants.SECONDS_WEEK * 1000);
 
                 if (now > extendedTime) {
                     this.logger.debug('Cached element found, but it is expired even for call WS in background.');
@@ -1234,7 +1312,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
             return;
         }
 
-        this.logger.debug('Invalidate cache for key: ' + key);
+        this.logger.debug(`Invalidate cache for key: ${key}`);
 
         const entries = await this.getCacheEntriesByKey(key);
         entries.forEach(entry => {
@@ -1268,7 +1346,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
             return;
         }
 
-        this.logger.debug('Invalidate cache for key starting with: ' + key);
+        this.logger.debug(`Invalidate cache for key starting with: ${key}`);
         Object.values(this.memoryCache).filter(entry => entry.key?.startsWith(key)).forEach(entry => {
             entry.expirationTime = 0;
         });
@@ -1284,7 +1362,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      */
     async getDocsUrl(page?: string): Promise<string> {
         const release = this.infos?.release ? this.infos.release : undefined;
-        let docsUrl = 'https://docs.moodle.org/en/' + page;
+        let docsUrl = `https://docs.moodle.org/en/${page}`;
 
         if (release !== undefined) {
             // Remove this part of the function if this file only uses CoreSites here.
@@ -1293,7 +1371,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
             // Check is a valid number.
             if (Number(version) >= 24) {
                 // Append release number.
-                docsUrl = docsUrl.replace('https://docs.moodle.org/', 'https://docs.moodle.org/' + version + '/');
+                docsUrl = docsUrl.replace('https://docs.moodle.org/', `https://docs.moodle.org/${version}/`);
             }
         }
 
@@ -1302,7 +1380,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
             let lang = CoreLang.getCurrentLanguageSync(CoreLangFormat.LMS);
             lang = CoreLang.getParentLanguage() || lang;
 
-            return docsUrl.replace('/en/', '/' + lang + '/');
+            return docsUrl.replace('/en/', `/${lang}/`);
         } catch {
             return docsUrl;
         }
@@ -1312,12 +1390,13 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      * @inheritdoc
      */
     async getPublicConfig(options: { readingStrategy?: CoreSitesReadingStrategy } = {}): Promise<CoreSitePublicConfigResponse> {
-        const ignoreCache = CoreSitesReadingStrategy.ONLY_NETWORK || CoreSitesReadingStrategy.PREFER_NETWORK;
+        const method = 'tool_mobile_get_public_config';
+        const ignoreCache = options.readingStrategy === CoreSitesReadingStrategy.ONLY_NETWORK ||
+            options.readingStrategy ===  CoreSitesReadingStrategy.PREFER_NETWORK;
         if (!ignoreCache && this.publicConfig) {
-            return this.publicConfig;
+            return this.overridePublicConfig(this.publicConfig);
         }
 
-        const method = 'tool_mobile_get_public_config';
         const cacheId = this.getCacheId(method, {});
         const cachePreSets: CoreSiteWSPreSets = {
             getFromCache: true,
@@ -1334,18 +1413,15 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
             cachePreSets.emergencyCache = false;
         }
 
-        // Check for an ongoing identical request if we're not ignoring cache.
-
         // Check for an ongoing identical request.
         const ongoingRequest = this.getOngoingRequest<CoreSitePublicConfigResponse>(cacheId, cachePreSets);
         if (ongoingRequest) {
-            return firstValueFrom(ongoingRequest);
+            return await firstValueFrom(ongoingRequest);
         }
 
         const subject = new Subject<CoreSitePublicConfigResponse>();
         const observable = subject.pipe(
-            // Return a clone of the original object, this may prevent errors if in the callback the object is modified.
-            map((data) => CoreUtils.clone(data)),
+            map((data) => this.overridePublicConfig(data)),
             finalize(() => {
                 this.clearOngoingRequest(cacheId, cachePreSets, observable);
             }),
@@ -1399,7 +1475,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
                 subject.error(error);
             });
 
-        return firstValueFrom(observable);
+        return await firstValueFrom(observable);
     }
 
     /**
@@ -1438,8 +1514,8 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      *     - Greater or equal than 3.2.3 but lower than 3.3.
      *     - Greater or equal than 3.0.5 but lower than 3.1.
      *
-     * This function only accepts versions from 2.4.0 and above. If any of the versions supplied isn't found, it will assume
-     * it's the last released major version.
+     * This function only accepts versions from MINIMUM_MOODLE_VERSION and above.
+     * If any of the versions supplied isn't found, it will assume it's the last released major version.
      */
     isVersionGreaterEqualThan(versions: string | string[]): boolean {
         const info = this.getInfo();
@@ -1509,7 +1585,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
      * @param version Release version (e.g. '3.1.0').
      * @returns Object with major and minor. Returns false if invalid version.
      */
-    protected getMajorAndMinor(version: string): {major: string; minor: number} | false {
+    protected getMajorAndMinor(version: string): { major: string; minor: number } | false {
         const match = version.match(/^(\d+)(\.(\d+)(\.\d+)?)?/);
         if (!match || !match[1]) {
             // Invalid version.
@@ -1517,7 +1593,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
         }
 
         return {
-            major: match[1] + '.' + (match[3] || '0'),
+            major: `${match[1]}.${match[3] || '0'}`,
             minor: parseInt(match[5], 10) || 0,
         };
     }
@@ -1558,7 +1634,7 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
         let expirationDelay = CoreAuthenticatedSite.UPDATE_FREQUENCIES[updateFrequency] ||
         CoreAuthenticatedSite.UPDATE_FREQUENCIES[CoreCacheUpdateFrequency.USUALLY];
 
-        if (CoreNetwork.isNetworkAccessLimited()) {
+        if (CoreNetwork.isCellular()) {
             // Not WiFi, increase the expiration delay a 50% to decrease the data usage in this case.
             expirationDelay *= 1.5;
         }
@@ -1577,6 +1653,49 @@ export class CoreAuthenticatedSite extends CoreUnauthenticatedSite {
         data?: CoreEventData<Event, Fallback>,
     ): void {
         CoreEvents.trigger(eventName, data);
+    }
+
+    /**
+     * @inheritdoc
+     */
+    protected shouldApplyWSOverride(method: string, data: unknown, patch: CoreWSOverride): boolean {
+        if (!Number(patch.userid)) {
+            return true;
+        }
+
+        const info = this.infos ?? (method === 'core_webservice_get_site_info' ? (data as CoreSiteInfoResponse) : undefined);
+
+        if (!info?.userid) {
+            // Strange case, when doing WS calls the site should always have the userid already.
+            // Apply the patch to match the behaviour of unauthenticated site.
+            return true;
+        }
+
+        return Number(patch.userid) === info.userid;
+    }
+
+    /**
+     * Get the list of applicable WS overrides for this site.
+     *
+     * @returns WS overrides that should be applied for this site.
+     */
+    getApplicableWSOverrides(): Record<string, CoreWSOverride[]> {
+        if (!CoreConstants.CONFIG.wsOverrides) {
+            return {};
+        }
+
+        const effectiveOverrides: Record<string, CoreWSOverride[]> = {};
+
+        Object.keys(CoreConstants.CONFIG.wsOverrides).forEach((method) => {
+            const appliedPatches = CoreConstants.CONFIG.wsOverrides![method].filter((patch) =>
+                this.shouldApplyWSOverride(method, {}, patch));
+
+            if (appliedPatches.length) {
+                effectiveOverrides[method] = appliedPatches;
+            }
+        });
+
+        return effectiveOverrides;
     }
 
 }
@@ -1777,6 +1896,12 @@ export type CoreSiteWSPreSets = {
      * Only enabled if CoreConstants.CONFIG.disableCallWSInBackground isn't true.
      */
     updateInBackground?: boolean;
+
+    /**
+     * Whether to also fetch in background the original content (unfiltered and without rewriting URLs).
+     * Ignored if filter=false or data is not saved to cache.
+     */
+    fetchOriginalToo?: boolean | ((response: unknown) => boolean | Promise<boolean>);
 };
 
 /**

@@ -13,13 +13,13 @@
 // limitations under the License.
 
 import { Inject, Injectable, InjectionToken, Optional } from '@angular/core';
-import { Md5 } from 'ts-md5/dist/md5';
+import { Md5 } from 'ts-md5';
 import { timeout } from 'rxjs/operators';
 
 import { CoreApp, CoreStoreConfig } from '@services/app';
-import { CoreEvents } from '@singletons/events';
+import { CoreEvents } from '@static/events';
 import { CoreWS } from '@services/ws';
-import { CoreUrl, CoreUrlPartNames } from '@singletons/url';
+import { CoreUrl, CoreUrlPartNames } from '@static/url';
 import { CoreConstants, MINIMUM_MOODLE_VERSION, MOODLE_RELEASES } from '@/core/constants';
 import {
     CoreSite,
@@ -29,7 +29,7 @@ import { SQLiteDB, SQLiteDBRecordValues, SQLiteDBTableSchema } from '@classes/sq
 import { CoreError, CoreErrorDebug } from '@classes/errors/error';
 import { CoreLoginError, CoreLoginErrorOptions } from '@classes/errors/loginerror';
 import { makeSingleton, Translate, Http } from '@singletons';
-import { CoreLogger } from '@singletons/logger';
+import { CoreLogger } from '@static/logger';
 import {
     APP_SCHEMA,
     SCHEMA_VERSIONS_TABLE_SCHEMA,
@@ -41,7 +41,7 @@ import {
 import { CoreNetworkError } from '@classes/errors/network-error';
 import { CoreNavigator, CoreRedirectPayload } from './navigator';
 import { CoreSitesFactory } from './sites-factory';
-import { CoreText } from '@singletons/text';
+import { CoreText } from '@static/text';
 import { CoreLoginHelper } from '@features/login/services/login-helper';
 import { CoreErrorWithOptions } from '@classes/errors/errorwithoptions';
 import { CoreAjaxError } from '@classes/errors/ajaxerror';
@@ -56,56 +56,40 @@ import { CoreNetwork } from '@services/network';
 import { CoreUserGuestSupportConfig } from '@features/user/classes/support/guest-support-config';
 import { CoreLang, CoreLangFormat } from '@services/lang';
 import { CoreNative } from '@features/native/services/native';
-import { CoreContentLinksHelper } from '@features/contentlinks/services/contentlinks-helper';
 import { CoreAutoLogoutType, CoreAutoLogout } from '@features/autologout/services/autologout';
 import { CoreCacheManager } from '@services/cache-manager';
 import { CoreSiteInfo, CoreSiteInfoResponse, CoreSitePublicConfigResponse } from '@classes/sites/unauthenticated-site';
 import { CoreSiteWSPreSets } from '@classes/sites/authenticated-site';
 import { firstValueFrom } from 'rxjs';
-import { CoreHTMLClasses } from '@singletons/html-classes';
+import { CoreHTMLClasses } from '@static/html-classes';
 import { CoreErrorHelper } from './error-helper';
 import { CoreQueueRunner } from '@classes/queue-runner';
 import { CoreAppDB } from './app-db';
-import { CoreRedirects } from '@singletons/redirects';
-import { CorePromiseUtils } from '@singletons/promise-utils';
-import { CoreOpener } from '@singletons/opener';
+import { CoreRedirects } from '@static/redirects';
+import { CorePromiseUtils } from '@static/promise-utils';
+import { CoreOpener } from '@static/opener';
 import { CoreAlerts } from './overlays/alerts';
+import { CoreErrorLogs } from '@static/error-logs';
 
 export const CORE_SITE_SCHEMAS = new InjectionToken<CoreSiteSchema[]>('CORE_SITE_SCHEMAS');
 export const CORE_SITE_CURRENT_SITE_ID_CONFIG = 'current_site_id';
 
-/*
- * Service to manage and interact with sites.
- * It allows creating tables in the databases of all sites. Each service or component should be responsible of creating
- * their own database tables calling the registerCoreSiteSchema method.
-*/
-@Injectable({ providedIn: 'root' })
-export class CoreSitesProvider {
+/**
+ * Sites DB Manager.
+ */
+class CoreSitesDB {
 
-    // Constants to validate a site version.
-    protected static readonly WORKPLACE_APP = 3;
-    protected static readonly MOODLE_APP = 2;
-    protected static readonly VALID_VERSION = 1;
-    protected static readonly INVALID_VERSION = -1;
+    protected static readonly NOVERSION = 0;
 
-    protected logger: CoreLogger;
-    protected sessionRestored = false;
-    protected currentSite?: CoreSite;
-    protected sites: { [s: string]: CoreSite } = {};
+    protected logger = CoreLogger.getInstance('CoreSitesDB');
     protected siteSchemasMigration: { [siteId: string]: Promise<void> } = {};
     protected siteSchemas: { [name: string]: CoreRegisteredSiteSchema } = {};
     protected pluginsSiteSchemas: { [name: string]: CoreRegisteredSiteSchema } = {};
-    protected siteTables: Record<string, Record<string, CorePromisedValue<CoreDatabaseTable>>> = {};
     protected schemasTables: Record<string, AsyncInstance<CoreDatabaseTable<SchemaVersionsDBEntry, 'name', never>>> = {};
-    protected sitesTable = asyncInstance<CoreDatabaseTable<SiteDBEntry>>();
 
-    // Variables to run code after login navigation.
-    protected isLoginNavigationFinished = false;
-    protected afterLoginNavigationQueue: CoreSitesAfterLoginNavigationProcess[] = [];
-    protected afterLoginNavigationQueueRunner = new CoreQueueRunner(1, true);
+    protected siteTables: Record<string, Record<string, CorePromisedValue<CoreDatabaseTable>>> = {};
 
-    constructor(@Optional() @Inject(CORE_SITE_SCHEMAS) siteSchemas: CoreSiteSchema[][] | null) {
-        this.logger = CoreLogger.getInstance('CoreSitesProvider');
+    constructor(siteSchemas: CoreSiteSchema[][] | null) {
         this.siteSchemas = (siteSchemas ?? []).flat().reduce(
             (siteSchemas, schema) => {
                 siteSchemas[schema.name] = schema;
@@ -117,22 +101,286 @@ export class CoreSitesProvider {
     }
 
     /**
+     * Register a site schema in current site.
+     * This function is meant for site plugins to create DB tables in current site. Tables created from within the app
+     * should use the registerCoreSiteSchema method instead.
+     *
+     * @param schema The schema to register.
+     * @param site Site to register the schema to.
+     */
+    async registerSiteSchema(schema: CoreSiteSchema, site: CoreSite): Promise<void> {
+        try {
+            // Site has already been created, apply the schema directly.
+            const schemas: { [name: string]: CoreRegisteredSiteSchema } = {};
+            schemas[schema.name] = schema;
+
+            // Apply it to the specified site only.
+            (schema as CoreRegisteredSiteSchema).siteId = site.getId();
+
+            await this.applySiteSchemas(site, schemas);
+        } finally {
+            this.pluginsSiteSchemas[schema.name] = schema;
+        }
+    }
+
+    /**
+     * Install and upgrade all the registered schemas and tables.
+     *
+     * @param site Site.
+     * @returns Promise resolved when done.
+     */
+    async migrateSiteSchemas(site: CoreSite): Promise<void> {
+        if (!site.getId()) {
+            return;
+        }
+
+        const siteId = site.id;
+
+        if (this.siteSchemasMigration[siteId] !== undefined) {
+            return this.siteSchemasMigration[siteId];
+        }
+
+        this.logger.debug(`Migrating all schemas of ${siteId}`);
+
+        // First create tables not registerd with name/version.
+        const promise = site.getDb().createTableFromSchema(SCHEMA_VERSIONS_TABLE_SCHEMA)
+            .then(() => this.applySiteSchemas(site, this.siteSchemas));
+
+        this.siteSchemasMigration[siteId] = promise;
+
+        return promise.finally(() => {
+            delete this.siteSchemasMigration[siteId];
+        });
+    }
+
+    /**
+     * Install and upgrade the supplied schemas for a certain site.
+     *
+     * @param site Site.
+     * @param schemas Schemas to migrate.
+     */
+    protected async applySiteSchemas(site: CoreSite, schemas: { [name: string]: CoreRegisteredSiteSchema }): Promise<void> {
+        // Fetch installed versions of the schema.
+        const records = await this.getSiteSchemasTable(site).getMany();
+
+        const versions: { [name: string]: number } = {};
+
+        records.forEach((record) => {
+            versions[record.name] = record.version;
+        });
+
+        const promises: Promise<void>[] = [];
+        for (const name in schemas) {
+            const schema = schemas[name];
+            const oldVersion = versions[name] ?? CoreSitesDB.NOVERSION;
+            if (oldVersion >= schema.version || (schema.siteId && site.getId() !== schema.siteId)) {
+                // Version already applied or the schema shouldn't be registered to this site.
+                continue;
+            }
+
+            this.logger.debug(`Migrating schema '${name}' of ${site.id} from version ${oldVersion} to ${schema.version}`);
+
+            promises.push(this.applySiteSchema(site, schema, oldVersion));
+        }
+
+        await Promise.all(promises);
+    }
+
+    /**
+     * Install and upgrade the supplied schema for a certain site.
+     *
+     * @param site Site.
+     * @param schema Schema to migrate.
+     * @param oldVersion Old version of the schema.
+     */
+    protected async applySiteSchema(site: CoreSite, schema: CoreRegisteredSiteSchema, oldVersion: number): Promise<void> {
+        if (!site.id) {
+            return;
+        }
+
+        const db = site.getDb();
+
+        if (schema.tables) {
+            await db.createTablesFromSchema(schema.tables);
+        }
+        if (schema.install && oldVersion === CoreSitesDB.NOVERSION) {
+            await schema.install(db, site.id);
+        }
+        if (schema.migrate && oldVersion > CoreSitesDB.NOVERSION) {
+            await schema.migrate(db, oldVersion, site.id);
+        }
+
+        // Set installed version.
+        await this.getSiteSchemasTable(site).insert({ name: schema.name, version: schema.version });
+    }
+
+    /**
+     * Get schemas table for the given site.
+     *
+     * @param site Site.
+     * @returns Scehmas Table.
+     */
+    protected getSiteSchemasTable(site: CoreSite): AsyncInstance<CoreDatabaseTable<SchemaVersionsDBEntry, 'name'>> {
+        const siteId = site.getId();
+
+        this.schemasTables[siteId] = this.schemasTables[siteId] ?? asyncInstance(
+            () => this.getSiteTable(SCHEMA_VERSIONS_TABLE_NAME, {
+                siteId: siteId,
+                database: site.getDb(),
+                config: { cachingStrategy: CoreDatabaseCachingStrategy.Eager },
+                primaryKeyColumns: ['name'],
+                rowIdColumn: null,
+                onDestroy: () => delete this.schemasTables[siteId],
+            }),
+        );
+
+        return this.schemasTables[siteId];
+    }
+
+    /**
+     * Returns the Site Schema names that can be cleared on space storage.
+     *
+     * @param site The site that will be cleared.
+     * @returns Name of the site schemas.
+     */
+    getSiteTableSchemasToClear(site: CoreSite): string[] {
+        let reset: string[] = [];
+        const schemas = Object.values(this.siteSchemas).concat(Object.values(this.pluginsSiteSchemas));
+
+        schemas.forEach((schema) => {
+            if (schema.canBeCleared && (!schema.siteId || site.getId() === schema.siteId)) {
+                reset = reset.concat(schema.canBeCleared);
+            }
+        });
+
+        return reset;
+    }
+
+    /**
+     * Get site table.
+     *
+     * @param tableName Site table name.
+     * @param options Options to configure table initialization.
+     * @param options.siteId Site ID.
+     * @param options.config Table configuration.
+     * @param options.database Database instance to create the table in.
+     * @param options.primaryKeyColumns Columns to use as primary key.
+     * @param options.rowIdColumn Column to use as row ID. If null, the table won't have a row ID column.
+     * @param options.onDestroy Callback to be called when the table is destroyed.
+     * @returns Site table.
+     */
+    async getSiteTable<
+        DBRecord extends SQLiteDBRecordValues,
+        PrimaryKeyColumn extends keyof DBRecord,
+        RowIdColumn extends PrimaryKeyColumn,
+    >(
+        tableName: string,
+        options: {
+            siteId: string;
+            config?: Partial<CoreDatabaseConfiguration>;
+            database: SQLiteDB;
+            primaryKeyColumns?: PrimaryKeyColumn[];
+            rowIdColumn?: RowIdColumn | null;
+            onDestroy?(): void;
+        },
+    ): Promise<CoreDatabaseTable<DBRecord, PrimaryKeyColumn, RowIdColumn>> {
+        const siteId = options.siteId;
+
+        if (!(siteId in this.siteTables)) {
+            this.siteTables[siteId] = {};
+        }
+
+        if (!(tableName in this.siteTables[siteId])) {
+            const promisedTable = this.siteTables[siteId][tableName] = new CorePromisedValue();
+            const table = new CoreDatabaseTableProxy<DBRecord, PrimaryKeyColumn, RowIdColumn>(
+                options.config ?? {},
+                options.database,
+                tableName,
+                options.primaryKeyColumns,
+                options.rowIdColumn,
+            );
+
+            options.onDestroy && table.addListener({ onDestroy: options.onDestroy });
+
+            await table.initialize();
+
+            promisedTable.resolve(table as unknown as CoreDatabaseTable);
+        }
+
+        return this.siteTables[siteId][tableName] as unknown as Promise<CoreDatabaseTable<DBRecord, PrimaryKeyColumn, RowIdColumn>>;
+    }
+
+    /**
+     * Delete all tables of a site.
+     *
+     * @param siteId Site ID.
+     */
+    async deleteSiteTables(siteId: string): Promise<void> {
+        if (!(siteId in this.siteTables)) {
+            return;
+        }
+
+        await Promise.all(
+            Object
+                .values(this.siteTables[siteId])
+                .map(promisedTable => promisedTable.then(table => table.destroy())),
+        );
+
+        delete this.siteTables[siteId];
+    }
+
+}
+
+/**
+ * Service to manage and interact with sites.
+ * It allows creating tables in the databases of all sites. Each service or component should be responsible of creating
+ * their own database tables calling the registerCoreSiteSchema method.
+ */
+@Injectable({ providedIn: 'root' })
+export class CoreSitesProvider {
+
+    // Constants to validate a site version.
+    protected static readonly WORKPLACE_APP = 3;
+    protected static readonly MOODLE_APP = 2;
+    protected static readonly VALID_VERSION = 1;
+    protected static readonly INVALID_VERSION = -1;
+
+    protected logger = CoreLogger.getInstance('CoreSitesProvider');
+    protected sessionRestored = false;
+    protected currentSite?: CoreSite;
+    protected sites: { [s: string]: CoreSite } = {};
+    protected logoutPromise?: CorePromisedValue<void>;
+    protected deleteTokensListeners: CoreSitesDeleteTokensListener[] = [];
+
+    protected sitesTable = asyncInstance<CoreDatabaseTable<SiteDBEntry>>();
+    protected sitesDB: CoreSitesDB; // To handle sites DB.
+
+    // Variables to run code after login navigation.
+    protected isLoginNavigationFinished = false;
+    protected afterLoginNavigationQueue: CoreSitesAfterLoginNavigationProcess[] = [];
+    protected afterLoginNavigationQueueRunner = new CoreQueueRunner(1, true);
+
+    // eslint-disable-next-line @angular-eslint/prefer-inject
+    constructor(@Optional() @Inject(CORE_SITE_SCHEMAS) siteSchemas: CoreSiteSchema[][] | null) {
+        // @todo: Inject CORE_SITE_SCHEMAS here will make CoreSites Singleton will provoke an error in the tests.
+        // Some clues to solve this:
+        // - Use TestBed injector on setSingletonsInjector test setup. It will need to change when configureTestingModule is called.
+        // - Maybe the problem is in getServiceInstance inside mockSingleton.
+
+        this.sitesDB = new CoreSitesDB(siteSchemas);
+    }
+
+    /**
      * @inheritdoc
      */
     initialize(): void {
         // Initialize general site events.
         CoreEvents.on(CoreEvents.SITE_DELETED, async ({ siteId }) => {
-            if (!siteId || !(siteId in this.siteTables)) {
+            if (!siteId) {
                 return;
             }
 
-            await Promise.all(
-                Object
-                    .values(this.siteTables[siteId])
-                    .map(promisedTable => promisedTable.then(table => table.destroy())),
-            );
-
-            delete this.siteTables[siteId];
+            await this.sitesDB.deleteSiteTables(siteId);
         });
 
         CoreEvents.on(CoreEvents.LOGOUT, async () => {
@@ -232,29 +480,13 @@ export class CoreSitesProvider {
     ): Promise<CoreDatabaseTable<DBRecord, PrimaryKeyColumn, RowIdColumn>> {
         const siteId = options.siteId ?? this.getCurrentSiteId();
 
-        if (!(siteId in this.siteTables)) {
-            this.siteTables[siteId] = {};
-        }
+        const optionsWithMandatory = {
+            ...options,
+            siteId,
+            database: options.database ?? await this.getSiteDb(siteId),
+        };
 
-        if (!(tableName in this.siteTables[siteId])) {
-            const promisedTable = this.siteTables[siteId][tableName] = new CorePromisedValue();
-            const database = options.database ?? await this.getSiteDb(siteId);
-            const table = new CoreDatabaseTableProxy<DBRecord, PrimaryKeyColumn, RowIdColumn>(
-                options.config ?? {},
-                database,
-                tableName,
-                options.primaryKeyColumns,
-                options.rowIdColumn,
-            );
-
-            options.onDestroy && table.addListener({ onDestroy: options.onDestroy });
-
-            await table.initialize();
-
-            promisedTable.resolve(table as unknown as CoreDatabaseTable);
-        }
-
-        return this.siteTables[siteId][tableName] as unknown as Promise<CoreDatabaseTable<DBRecord, PrimaryKeyColumn, RowIdColumn>>;
+        return this.sitesDB.getSiteTable(tableName, optionsWithMandatory);
     }
 
     /**
@@ -281,7 +513,7 @@ export class CoreSitesProvider {
      * @param origin Origin of this check site call.
      * @returns A promise resolved when the site is checked.
      */
-    async checkSite(siteUrl: string, protocol: string = 'https://', origin = 'unknown'): Promise<CoreSiteCheckResponse> {
+    async checkSite(siteUrl: string, protocol = 'https://', origin = 'unknown'): Promise<CoreSiteCheckResponse> {
         // The formatURL function adds the protocol if is missing.
         siteUrl = CoreUrl.formatURL(siteUrl);
 
@@ -305,7 +537,7 @@ export class CoreSitesProvider {
             }
 
             // Retry with the other protocol.
-            protocol = protocol == 'https://' ? 'http://' : 'https://';
+            protocol = protocol === 'https://' ? 'http://' : 'https://';
 
             try {
                 return await this.checkSiteWithProtocol(siteUrl, protocol);
@@ -545,7 +777,7 @@ export class CoreSitesProvider {
         }
 
         // We only allow one retry (to avoid loops).
-        if (!retry && data.errorcode == 'requirecorrectaccess') {
+        if (!retry && data.errorcode === 'requirecorrectaccess') {
             siteUrl = CoreUrl.addOrRemoveWWW(siteUrl);
 
             return this.getUserToken(siteUrl, username, password, service, true);
@@ -588,8 +820,8 @@ export class CoreSitesProvider {
     async newSite(
         siteUrl: string,
         token: string,
-        privateToken: string = '',
-        login: boolean = true,
+        privateToken = '',
+        login = true,
         oauthId?: number,
     ): Promise<string> {
         if (typeof login !== 'boolean') {
@@ -630,7 +862,7 @@ export class CoreSitesProvider {
                 site.setOAuthId(oauthId);
 
                 // Create database tables before login and before any WS call.
-                await this.migrateSiteSchemas(site);
+                await this.sitesDB.migrateSiteSchemas(site);
             }
 
             // Try to get the site config.
@@ -649,15 +881,28 @@ export class CoreSitesProvider {
                 site.setConfig(config);
             }
 
+            const allowedScripts = (config !== undefined
+                ? this.getContentAllowedScriptUrlsFromConfig(config)
+                : site.getContentAllowedScriptUrls());
+
             // Add site to sites list.
             await this.addSite(siteId, siteUrl, token, info, privateToken, config, oauthId);
             this.sites[siteId] = site;
 
             if (login) {
                 this.currentSite = site;
+
+                if (allowedScripts.length > 0) {
+                    await this.deleteTokensFromOtherSites();
+                }
+
                 // Store session.
                 await this.login(siteId);
             } else if (this.currentSite && this.currentSite.getId() === siteId) {
+                if (allowedScripts.length > 0) {
+                    await this.deleteTokensFromOtherSites();
+                }
+
                 // Current site has just been updated, trigger the event.
                 CoreEvents.trigger(CoreEvents.SITE_UPDATED, info, siteId);
             }
@@ -667,7 +912,7 @@ export class CoreSitesProvider {
             return siteId;
         } catch (error) {
             // Error invaliddevice is returned by Workplace server meaning the same as connecttoworkplaceapp.
-            if (error && error.errorcode == 'invaliddevice') {
+            if (error && error.errorcode === 'invaliddevice') {
                 return this.treatInvalidAppVersion(CoreSitesProvider.WORKPLACE_APP);
             }
 
@@ -744,6 +989,7 @@ export class CoreSitesProvider {
      *                 the username 'myuser'. Don't use it if you don't want to filter by username.
      * @param options.checkRoot Whether to check if the URL is the root URL of a site.
      * @param options.openBrowserRoot Whether to open in browser if it's root URL and it belongs to current site.
+     * @deprecated since 5.0. Use CoreContentLinksHelper.visitLink instead.
      */
     async visitLink(
         url: string,
@@ -754,17 +1000,9 @@ export class CoreSitesProvider {
             openBrowserRoot?: boolean;
         } = {},
     ): Promise<void> {
-        const treated = await CoreContentLinksHelper.handleLink(url, options.username, options.checkRoot, options.openBrowserRoot);
+        const { CoreContentLinksHelper } = await import('@features/contentlinks/services/contentlinks-helper');
 
-        if (treated) {
-            return;
-        }
-
-        const site = options.siteId
-            ? await CoreSites.getSite(options.siteId)
-            : CoreSites.getCurrentSite();
-
-        await site?.openInBrowserWithAutoLogin(url);
+        await CoreContentLinksHelper.visitLink(url, options);
     }
 
     /**
@@ -873,14 +1111,13 @@ export class CoreSitesProvider {
      * @param privateToken User's private token.
      * @param config Site config (from tool_mobile_get_config).
      * @param oauthId OAuth ID. Only if the authentication was using an OAuth method.
-     * @returns Promise resolved when done.
      */
     async addSite(
         id: string,
         siteUrl: string,
         token: string,
         info: CoreSiteInfoResponse,
-        privateToken: string = '',
+        privateToken = '',
         config?: CoreSiteConfig,
         oauthId?: number,
     ): Promise<void> {
@@ -915,7 +1152,7 @@ export class CoreSitesProvider {
      * Check the required minimum version of the app for a site and shows a download dialog.
      *
      * @param config Config object of the site.
-     * @returns Resolved with if meets the requirements, rejected otherwise.
+     * @returns Resolved if meets the requirements, rejected otherwise.
      */
     protected async checkRequiredMinimumVersion(config?: CoreSitePublicConfigResponse): Promise<void> {
         if (!config || !config.tool_mobile_minimumversion) {
@@ -937,7 +1174,7 @@ export class CoreSitesProvider {
             const downloadUrl = CoreApp.getAppStoreUrl(storesConfig);
             let promise: Promise<unknown>;
 
-            if (downloadUrl != null) {
+            if (downloadUrl) {
                 // Do not block interface.
                 promise = CoreAlerts.confirm(
                     Translate.instant('core.updaterequireddesc', { $a: config.tool_mobile_minimumversion }),
@@ -991,6 +1228,21 @@ export class CoreSitesProvider {
     }
 
     /**
+     * Get URLs of scripts that are allowed in the user generated content from a site config.
+     *
+     * @param config Site config.
+     * @returns List of allowed script URLs.
+     */
+    protected getContentAllowedScriptUrlsFromConfig(config?: CoreSiteConfig): string[] {
+        const allowedScriptsConfig = config?.tool_mobile_scriptallowlist;
+        if (!allowedScriptsConfig) {
+            return [];
+        }
+
+        return allowedScriptsConfig.split(/(?:\r\n|\r|\n)/).map((url) => url.trim()).filter(url => !!url);
+    }
+
+    /**
      * Login a user to a site from the list of sites.
      *
      * @param siteId ID of the site to load.
@@ -1016,6 +1268,10 @@ export class CoreSitesProvider {
             return false;
         }
 
+        if (site.getContentAllowedScriptUrls().length > 0) {
+            await this.deleteTokensFromOtherSites();
+        }
+
         this.login(siteId);
         // Get some data in background, don't block the UI.
         this.getPublicConfigAndCheckApplication(site);
@@ -1028,7 +1284,6 @@ export class CoreSitesProvider {
      * Get site public config and check if app can access the site.
      *
      * @param site Site.
-     * @returns Promise resolved when done.
      */
     protected async getPublicConfigAndCheckApplication(site: CoreSite): Promise<void> {
         try {
@@ -1070,11 +1325,7 @@ export class CoreSitesProvider {
      * @returns Current site home ID.
      */
     getCurrentSiteHomeId(): number {
-        if (this.currentSite) {
-            return this.currentSite.getSiteHomeId();
-        } else {
-            return 1;
-        }
+        return this.currentSite?.getSiteHomeId() ?? 1;
     }
 
     /**
@@ -1083,11 +1334,7 @@ export class CoreSitesProvider {
      * @returns Current site ID.
      */
     getCurrentSiteId(): string {
-        if (this.currentSite) {
-            return this.currentSite.getId();
-        } else {
-            return '';
-        }
+        return this.currentSite?.getId() || '';
     }
 
     /**
@@ -1106,19 +1353,18 @@ export class CoreSitesProvider {
      */
     isLoggedIn(): boolean {
         return this.currentSite !== undefined && this.currentSite.token !== undefined &&
-            this.currentSite.token != '';
+            this.currentSite.token !== '';
     }
 
     /**
      * Delete a site from the sites list.
      *
      * @param siteId ID of the site to delete.
-     * @returns Promise to be resolved when the site is deleted.
      */
     async deleteSite(siteId: string): Promise<void> {
         this.logger.debug(`Delete site ${siteId}`);
 
-        if (this.currentSite !== undefined && this.currentSite.id == siteId) {
+        if (this.currentSite !== undefined && this.currentSite.id === siteId) {
             this.internalLogout();
         }
 
@@ -1166,7 +1412,7 @@ export class CoreSitesProvider {
             throw new CoreError('No current site found.');
         }
 
-        if (this.currentSite && this.currentSite.getId() === siteId) {
+        if (this.currentSite?.getId() === siteId) {
             return this.currentSite;
         }
 
@@ -1177,9 +1423,22 @@ export class CoreSitesProvider {
         // Retrieve and create the site.
         let record: SiteDBEntry;
         try {
-            record = await this.loadSiteTokens(await this.sitesTable.getOneByPrimaryKey({ id: siteId }));
-        } catch {
-            throw new CoreError('SiteId not found.');
+            record = await this.sitesTable.getOneByPrimaryKey({ id: siteId });
+        } catch (error) {
+            throw new CoreError(`SiteId not found in the app database: ${siteId}. ` +
+                CoreErrorHelper.getErrorMessageFromError(error));
+        }
+
+        try {
+            record = await this.loadSiteTokens(record);
+        } catch (error) {
+            // Error loading site tokens from secure storage. User will be asked to enter the password again.
+            CoreErrorLogs.addErrorLog({
+                message: `Error loading tokens for site: ${siteId}. Error: ` + CoreErrorHelper.getErrorMessageFromError(error)
+                    + ' - ' + JSON.stringify(error),
+                time: Date.now(),
+                type: 'Error',
+            });
         }
 
         try {
@@ -1191,14 +1450,17 @@ export class CoreSitesProvider {
 
     /**
      * Get a site directly from the database, without using any optimizations.
+     * This function is used to read the site from DB during the app initialization, to avoid deadlocks.
      *
      * @param siteId Site id.
      * @returns Site.
      */
-    async getSiteFromDB(siteId: string): Promise<CoreSite> {
+    protected async getSiteFromDB(siteId: string): Promise<CoreSite> {
         const db = CoreAppDB.getDB();
 
         try {
+            // Do not use sitesTable.getOneByPrimaryKey in here, it can cause a deadlock
+            // if this function is used during the app initialization.
             const record = await db.getRecord<SiteDBEntry>(SITES_TABLE_NAME, { id: siteId });
 
             return this.makeSiteFromSiteListEntry(record);
@@ -1237,7 +1499,7 @@ export class CoreSitesProvider {
      * @param entry Site list entry.
      * @returns Promised resolved with the created site.
      */
-    async addSiteFromSiteListEntry(entry: SiteDBEntry): Promise<CoreSite> {
+    protected async addSiteFromSiteListEntry(entry: SiteDBEntry): Promise<CoreSite> {
         if (this.sites[entry.id] !== undefined) {
             return this.sites[entry.id];
         }
@@ -1245,7 +1507,7 @@ export class CoreSitesProvider {
         // Parse info and config.
         const site = this.makeSiteFromSiteListEntry(entry);
 
-        await this.migrateSiteSchemas(site);
+        await this.sitesDB.migrateSiteSchemas(site);
 
         // Set site after migrating schemas, or a call to getSite could get the site while tables are being created.
         this.sites[entry.id] = site;
@@ -1259,7 +1521,7 @@ export class CoreSitesProvider {
      * @param entry Site database entry.
      * @returns Site.
      */
-    makeSiteFromSiteListEntry(entry: SiteDBEntry): CoreSite {
+    protected makeSiteFromSiteListEntry(entry: SiteDBEntry): CoreSite {
         const info = entry.info ? CoreText.parseJSON<CoreSiteInfo>(entry.info) : undefined;
         const config = entry.config ? CoreText.parseJSON<CoreSiteConfig>(entry.config) : undefined;
 
@@ -1271,7 +1533,7 @@ export class CoreSitesProvider {
                 info,
                 privateToken: entry.privateToken,
                 config,
-                loggedOut: entry.loggedOut == 1,
+                loggedOut: entry.loggedOut === 1,
             },
         );
         site.setOAuthId(entry.oauthId || undefined);
@@ -1442,7 +1704,6 @@ export class CoreSitesProvider {
      * Login the user in a site.
      *
      * @param siteId ID of the site the user is accessing.
-     * @returns Promise resolved when current site is stored.
      */
     async login(siteId: string): Promise<void> {
         await CoreConfig.set(CORE_SITE_CURRENT_SITE_ID_CONFIG, siteId);
@@ -1456,10 +1717,17 @@ export class CoreSitesProvider {
      * @param options Options.
      */
     async logout(options: CoreSitesLogoutOptions = {}): Promise<void> {
+        this.logoutPromise = this.logoutPromise ?? new CorePromisedValue<void>();
+
         await CoreNavigator.navigate('/logout', {
             params: { ...options },
             reset: true,
         });
+
+        // Wait for the logout process to finish, otherwise the callers would only know when has the navigation finished.
+        // E.g. this is useful for behat code, to wait for the logout to finish.
+        // The logout should be fast, add a timeout to make sure this doesn't block the app forever by mistake.
+        await CorePromiseUtils.ignoreErrors(CorePromiseUtils.timeoutPromise(this.logoutPromise, 3000));
     }
 
     /**
@@ -1482,7 +1750,7 @@ export class CoreSitesProvider {
         this.isLoginNavigationFinished = false;
         this.afterLoginNavigationQueue = [];
 
-        if (options.forceLogout || (siteConfig && siteConfig.tool_mobile_forcelogout == '1')) {
+        if (options.forceLogout || (siteConfig && siteConfig.tool_mobile_forcelogout === '1')) {
             promises.push(this.setSiteLoggedOut(siteId));
         }
 
@@ -1495,6 +1763,14 @@ export class CoreSitesProvider {
         }
 
         CoreEvents.trigger(CoreEvents.LOGOUT, {}, siteId);
+    }
+
+    /**
+     * Finish the logout process. This function is meant to be used only by the logout page.
+     */
+    finishLogoutProcess(): void {
+        this.logoutPromise?.resolve();
+        this.logoutPromise = undefined;
     }
 
     /**
@@ -1522,14 +1798,12 @@ export class CoreSitesProvider {
 
     /**
      * Restores the session to the previous one so the user doesn't has to login everytime the app is started.
-     *
-     * @returns Promise resolved if a session is restored.
      */
     async restoreSession(): Promise<void> {
         await this.handleAutoLogout();
 
         if (this.sessionRestored) {
-            return Promise.reject(new CoreError('Session already restored.'));
+            throw new CoreError('Session already restored.');
         }
 
         this.sessionRestored = true;
@@ -1573,21 +1847,13 @@ export class CoreSitesProvider {
      *
      * @param siteId ID of the site.
      * @param isLoggedOut True if logged out and needs to authenticate again, false otherwise.
-     * @returns Promise resolved when done.
      */
-    async setSiteLoggedOut(siteId: string, isLoggedOut: boolean = true): Promise<void> {
+    async setSiteLoggedOut(siteId: string, isLoggedOut = true): Promise<void> {
         const site = await this.getSite(siteId);
 
         site.setLoggedOut(isLoggedOut);
 
         await this.sitesTable.update({ loggedOut: isLoggedOut ? 1 : 0 }, { id: siteId });
-    }
-
-    /**
-     * Unset current site.
-     */
-    unsetCurrentSite(): void {
-        this.currentSite = undefined;
     }
 
     /**
@@ -1597,9 +1863,8 @@ export class CoreSitesProvider {
      * @param username Username.
      * @param token User's new token.
      * @param privateToken User's private token.
-     * @returns A promise resolved when the site is updated.
      */
-    async updateSiteToken(siteUrl: string, username: string, token: string, privateToken: string = ''): Promise<void> {
+    async updateSiteToken(siteUrl: string, username: string, token: string, privateToken = ''): Promise<void> {
         const siteId = this.createSiteID(siteUrl, username);
 
         await this.updateSiteTokenBySiteId(siteId, token, privateToken);
@@ -1614,7 +1879,7 @@ export class CoreSitesProvider {
      * @param token User's new token.
      * @param privateToken User's private token.
      */
-    async updateSiteTokenBySiteId(siteId: string, token: string, privateToken: string = ''): Promise<void> {
+    async updateSiteTokenBySiteId(siteId: string, token: string, privateToken = ''): Promise<void> {
         const site = await this.getSite(siteId);
 
         site.token = token;
@@ -1652,10 +1917,53 @@ export class CoreSitesProvider {
     }
 
     /**
+     * Register a listener to be called when deleting tokens of sites that don't match current site URL.
+     *
+     * @param listener Listener.
+     */
+    registerDeleteTokensListener(listener: CoreSitesDeleteTokensListener): void {
+        this.deleteTokensListeners.push(listener);
+    }
+
+    /**
+     * Delete tokens for all sites that don't match current site URL.
+     * If the app is configured to only allow connecting to certain sites, tokens won't be deleted.
+     *
+     * @returns Promise resolved when done.
+     */
+    async deleteTokensFromOtherSites(): Promise<void> {
+        const currentSite = this.currentSite;
+        if (!currentSite) {
+            return;
+        }
+
+        const hasSiteAllowlist = await CoreLoginHelper.hasSiteAllowlist();
+        if (hasSiteAllowlist) {
+            // Sites connected to are trusted, no need to delete tokens from other sites.
+            return;
+        }
+
+        const sites = await this.sitesTable.getMany();
+        const sitesToDeleteTokens = sites.filter(site => currentSite.getURL() !== site.siteUrl);
+
+        await CorePromiseUtils.allPromisesIgnoringErrors([
+            CorePromiseUtils.allPromisesIgnoringErrors(sitesToDeleteTokens.map(async (site) => {
+                const loadedSite = this.sites[site.id];
+                if (loadedSite) {
+                    loadedSite.token = '';
+                    loadedSite.privateToken = '';
+                }
+
+                await CoreNative.plugin('secureStorage')?.deleteCollection(site.id);
+            })),
+            ...this.deleteTokensListeners.map(listener => Promise.resolve(listener())),
+        ]);
+    }
+
+    /**
      * Updates a site's info.
      *
      * @param siteId Site's ID.
-     * @returns A promise resolved when the site is updated.
      */
     async updateSiteInfo(siteId?: string): Promise<void> {
         const site = await this.getSite(siteId);
@@ -1665,9 +1973,11 @@ export class CoreSitesProvider {
             site.setInfo(info);
 
             const versionCheck = this.isValidMoodleVersion(info);
-            if (versionCheck != CoreSitesProvider.VALID_VERSION) {
+            if (versionCheck !== CoreSitesProvider.VALID_VERSION) {
                 // The Moodle version is not supported, reject.
-                return this.treatInvalidAppVersion(versionCheck, site.getId());
+                await this.treatInvalidAppVersion(versionCheck, site.getId());
+
+                return;
             }
 
             // Try to get the site config.
@@ -1685,6 +1995,10 @@ export class CoreSitesProvider {
             };
 
             if (config !== undefined) {
+                if (this.isCurrentSite(site) && this.getContentAllowedScriptUrlsFromConfig(config).length > 0) {
+                    await this.deleteTokensFromOtherSites();
+                }
+
                 site.setConfig(config);
                 newValues.config = JSON.stringify(config);
             }
@@ -1704,29 +2018,44 @@ export class CoreSitesProvider {
      *
      * @param siteUrl Site's URL.
      * @param username Username.
-     * @returns A promise to be resolved when the site is updated.
      */
-    updateSiteInfoByUrl(siteUrl: string, username: string): Promise<void> {
+    async updateSiteInfoByUrl(siteUrl: string, username: string): Promise<void> {
         const siteId = this.createSiteID(siteUrl, username);
 
-        return this.updateSiteInfo(siteId);
+        await this.updateSiteInfo(siteId);
     }
 
+    /**
+     * @deprecated since 5.2. Use getSiteIdsFromUrl with options instead.
+     */
+    async getSiteIdsFromUrl(url: string, prioritize?: boolean, username?: string): Promise<string[]>;
     /**
      * Get the site IDs a URL belongs to.
      * Someone can have more than one account in the same site, that's why this function returns an array of IDs.
      *
      * @param url URL to check.
-     * @param prioritize True if it should prioritize current site. If the URL belongs to current site then it won't
-     *                   check any other site, it will only return current site.
-     * @param username If set, it will return only the sites where the current user has this username.
+     * @param options Options to filter the sites.
      * @returns Promise resolved with the site IDs (array).
      */
-    async getSiteIdsFromUrl(url: string, prioritize?: boolean, username?: string): Promise<string[]> {
+    async getSiteIdsFromUrl(url: string, options: GetSiteFromUrlOptions): Promise<string[]>;
+    async getSiteIdsFromUrl(
+        url: string,
+        prioritizeOrOptions: boolean | GetSiteFromUrlOptions = {},
+        username?: string,
+    ): Promise<string[]> {
+        const prioritize = typeof prioritizeOrOptions === 'boolean' ? prioritizeOrOptions : prioritizeOrOptions.prioritize;
+        const userId = typeof prioritizeOrOptions === 'boolean' ? undefined : prioritizeOrOptions.userId;
+        username = typeof prioritizeOrOptions === 'boolean' ? username : prioritizeOrOptions.username;
+
         // If prioritize is true, check current site first.
-        if (prioritize && this.currentSite && this.currentSite.containsUrl(url)) {
-            if (!username || this.currentSite?.getInfo()?.username === username) {
+        if (prioritize && this.currentSite?.containsUrl(url)) {
+            if (!username && !userId) {
                 return [this.currentSite.getId()];
+            } else {
+                const info = this.currentSite?.getInfo();
+                if (info?.username === username || info?.userid === userId) {
+                    return [this.currentSite.getId()];
+                }
             }
         }
 
@@ -1756,8 +2085,14 @@ export class CoreSitesProvider {
                 await this.addSiteFromSiteListEntry(site);
 
                 if (this.sites[site.id].containsUrl(url)) {
-                    if (!username || this.sites[site.id].getInfo()?.username === username) {
+                    if (!username && !userId) {
                         ids.push(site.id);
+                    } else {
+                        const info = this.sites[site.id].getInfo();
+
+                        if (info?.username === username || info?.userid === userId) {
+                            ids.push(site.id);
+                        }
                     }
                 }
             }));
@@ -1782,8 +2117,6 @@ export class CoreSitesProvider {
 
     /**
      * Remove current site stored in DB.
-     *
-     * @returns Promise resolved when done.
      */
     async removeStoredCurrentSite(): Promise<void> {
         await CoreConfig.delete(CORE_SITE_CURRENT_SITE_ID_CONFIG);
@@ -1842,25 +2175,13 @@ export class CoreSitesProvider {
      * should use the registerCoreSiteSchema method instead.
      *
      * @param schema The schema to register.
-     * @returns Promise resolved when done.
      */
     async registerSiteSchema(schema: CoreSiteSchema): Promise<void> {
         if (!this.currentSite) {
             return;
         }
 
-        try {
-            // Site has already been created, apply the schema directly.
-            const schemas: {[name: string]: CoreRegisteredSiteSchema} = {};
-            schemas[schema.name] = schema;
-
-            // Apply it to the specified site only.
-            (schema as CoreRegisteredSiteSchema).siteId = this.currentSite.getId();
-
-            await this.applySiteSchemas(this.currentSite, schemas);
-        } finally {
-            this.pluginsSiteSchemas[schema.name] = schema;
-        }
+        await this.sitesDB.registerSiteSchema(schema, this.currentSite);
     }
 
     /**
@@ -1868,91 +2189,10 @@ export class CoreSitesProvider {
      *
      * @param site Site.
      * @returns Promise resolved when done.
+     * @deprecated since 5.0. This function should not be used anymore outsite CoreSites.
      */
     async migrateSiteSchemas(site: CoreSite): Promise<void> {
-        if (!site.id) {
-            return;
-        }
-
-        const siteId = site.id;
-
-        if (this.siteSchemasMigration[siteId] !== undefined) {
-            return this.siteSchemasMigration[siteId];
-        }
-
-        this.logger.debug(`Migrating all schemas of ${siteId}`);
-
-        // First create tables not registerd with name/version.
-        const promise = site.getDb().createTableFromSchema(SCHEMA_VERSIONS_TABLE_SCHEMA)
-            .then(() => this.applySiteSchemas(site, this.siteSchemas));
-
-        this.siteSchemasMigration[siteId] = promise;
-
-        return promise.finally(() => {
-            delete this.siteSchemasMigration[siteId];
-        });
-    }
-
-    /**
-     * Install and upgrade the supplied schemas for a certain site.
-     *
-     * @param site Site.
-     * @param schemas Schemas to migrate.
-     * @returns Promise resolved when done.
-     */
-    protected async applySiteSchemas(site: CoreSite, schemas: {[name: string]: CoreRegisteredSiteSchema}): Promise<void> {
-        // Fetch installed versions of the schema.
-        const records = await this.getSiteSchemasTable(site).getMany();
-
-        const versions: {[name: string]: number} = {};
-        records.forEach((record) => {
-            versions[record.name] = record.version;
-        });
-
-        const promises: Promise<void>[] = [];
-        for (const name in schemas) {
-            const schema = schemas[name];
-            const oldVersion = versions[name] || 0;
-            if (oldVersion >= schema.version || (schema.siteId && site.getId() != schema.siteId)) {
-                // Version already applied or the schema shouldn't be registered to this site.
-                continue;
-            }
-
-            this.logger.debug(`Migrating schema '${name}' of ${site.id} from version ${oldVersion} to ${schema.version}`);
-
-            promises.push(this.applySiteSchema(site, schema, oldVersion));
-        }
-
-        await Promise.all(promises);
-    }
-
-    /**
-     * Install and upgrade the supplied schema for a certain site.
-     *
-     * @param site Site.
-     * @param schema Schema to migrate.
-     * @param oldVersion Old version of the schema.
-     * @returns Promise resolved when done.
-     */
-    protected async applySiteSchema(site: CoreSite, schema: CoreRegisteredSiteSchema, oldVersion: number): Promise<void> {
-        if (!site.id) {
-            return;
-        }
-
-        const db = site.getDb();
-
-        if (schema.tables) {
-            await db.createTablesFromSchema(schema.tables);
-        }
-        if (schema.install && oldVersion == 0) {
-            await schema.install(db, site.id);
-        }
-        if (schema.migrate && oldVersion > 0) {
-            await schema.migrate(db, oldVersion, site.id);
-        }
-
-        // Set installed version.
-        await this.getSiteSchemasTable(site).insert({ name: schema.name, version: schema.version });
+        return this.sitesDB.migrateSiteSchemas(site);
     }
 
     /**
@@ -1963,11 +2203,11 @@ export class CoreSitesProvider {
      * @returns Promise resolved with site to use and the list of sites that have
      *         the URL. Site will be undefined if it isn't the root URL of any stored site.
      */
-    async isStoredRootURL(url: string, username?: string): Promise<{site?: CoreSite; siteIds: string[]}> {
+    async isStoredRootURL(url: string, username?: string): Promise<{ site?: CoreSite; siteIds: string[] }> {
         // Check if the site is stored.
-        const siteIds = await this.getSiteIdsFromUrl(url, true, username);
+        const siteIds = await this.getSiteIdsFromUrl(url, { prioritize: true, username });
 
-        const result: {site?: CoreSite; siteIds: string[]} = {
+        const result: { site?: CoreSite; siteIds: string[] } = {
             siteIds,
         };
 
@@ -1999,16 +2239,20 @@ export class CoreSitesProvider {
      * @returns Name of the site schemas.
      */
     getSiteTableSchemasToClear(site: CoreSite): string[] {
-        let reset: string[] = [];
-        const schemas = Object.values(this.siteSchemas).concat(Object.values(this.pluginsSiteSchemas));
+        return this.sitesDB.getSiteTableSchemasToClear(site);
+    }
 
-        schemas.forEach((schema) => {
-            if (schema.canBeCleared && (!schema.siteId || site.getId() == schema.siteId)) {
-                reset = reset.concat(schema.canBeCleared);
-            }
-        });
-
-        return reset;
+    /**
+     * Get preSets to filter the text and rewrite URLs.
+     *
+     * @param filter If false, text won't be filtered and URLs won't be rewritten. Any other value means text will be filtered.
+     * @returns PreSets.
+     */
+    getFilterPresets(filter?: boolean): CoreSiteWSPreSets {
+        return {
+            filter: filter !== false,
+            rewriteurls: filter !== false,
+        };
     }
 
     /**
@@ -2095,29 +2339,6 @@ export class CoreSitesProvider {
     }
 
     /**
-     * Get schemas table for the given site.
-     *
-     * @param site Site.
-     * @returns Scehmas Table.
-     */
-    protected getSiteSchemasTable(site: CoreSite): AsyncInstance<CoreDatabaseTable<SchemaVersionsDBEntry, 'name'>> {
-        const siteId = site.getId();
-
-        this.schemasTables[siteId] = this.schemasTables[siteId] ?? asyncInstance(
-            () => this.getSiteTable(SCHEMA_VERSIONS_TABLE_NAME, {
-                siteId: siteId,
-                database: site.getDb(),
-                config: { cachingStrategy: CoreDatabaseCachingStrategy.Eager },
-                primaryKeyColumns: ['name'],
-                rowIdColumn: null,
-                onDestroy: () => delete this.schemasTables[siteId],
-            }),
-        );
-
-        return this.schemasTables[siteId];
-    }
-
-    /**
      * Move all tokens stored in DB to a secure storage.
      */
     async moveTokensToSecureStorage(): Promise<void> {
@@ -2131,7 +2352,7 @@ export class CoreSitesProvider {
             try {
                 await this.storeTokensInSecureStorage(site.id, site.token, site.privateToken);
             } catch {
-                this.logger.error('Error storing tokens in secure storage for site ' + site.id);
+                this.logger.error(`Error storing tokens in secure storage for site ${site.id}`);
             }
         }));
 
@@ -2253,6 +2474,7 @@ export class CoreSitesProvider {
      *                    after 'checkAll'.
      * @param checkAll True if it should check all the sites, false if it should check only 1 and treat them all
      *                 depending on this result.
+     * @param args Params to pass to the isEnabledFn function.
      * @returns Promise resolved with the list of enabled sites.
      */
     async filterEnabledSites<P extends unknown[]>(
@@ -2369,7 +2591,7 @@ export type CoreSiteSchema = {
     version: number;
 
     /**
-     * Names of the tables of the site schema that can be cleared.
+     * Names of the tables of the site schema that can be cleared when removing downloading data in space usage.
      */
     canBeCleared?: string[];
 
@@ -2482,6 +2704,13 @@ export type CoreSitesCommonWSOptions = {
 };
 
 /**
+ * Common options used when calling a WS through CoreSite, including an option to determine if text should be filtered.
+ */
+export type CoreSitesWSOptionsWithFilter = CoreSitesCommonWSOptions & {
+    filter?: boolean; // Defaults to true. If false, text won't be filtered and URLs won't be rewritten.
+};
+
+/**
  * Data about a certain demo site.
  */
 export type CoreSitesDemoSiteData = {
@@ -2524,4 +2753,19 @@ type InternalLogoutOptions = {
 export type CoreSitesAfterLoginNavigationProcess = {
     priority: number;
     callback: () => Promise<void>;
+};
+
+/**
+ * Listener called when tokens from other sites need to be deleted.
+ */
+export type CoreSitesDeleteTokensListener = () => Promise<void> | void;
+
+/**
+ * Options to get a site from a URL.
+ */
+type GetSiteFromUrlOptions = {
+    username?: string; // If set, it will return the site only if the current user has this username.
+    userId?: number; // If set, it will return the site only if the current user has this ID.
+    prioritize?: boolean; // If true, it will prioritize current site.
+        // If the URL belongs to current site then it won't check any other site, it will only return current site.
 };

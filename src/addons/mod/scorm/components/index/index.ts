@@ -13,17 +13,15 @@
 // limitations under the License.
 
 import { DownloadStatus } from '@/core/constants';
-import { Component, Input, OnDestroy, OnInit, Optional } from '@angular/core';
+import { Component, Input, OnDestroy, OnInit } from '@angular/core';
 import { CoreError } from '@classes/errors/error';
 import { CoreCourseModuleMainActivityComponent } from '@features/course/classes/main-activity-component';
-import { CoreCourseContentsPage } from '@features/course/pages/contents/contents';
 import { CoreCourse } from '@features/course/services/course';
-import { IonContent } from '@ionic/angular';
 import { CoreNavigator } from '@services/navigator';
 import { CoreSync } from '@services/sync';
-import { CoreObject } from '@singletons/object';
-import { NgZone, Translate } from '@singletons';
-import { CoreEventObserver, CoreEvents } from '@singletons/events';
+import { CoreObject } from '@static/object';
+import { Translate } from '@singletons';
+import { CoreEventObserver, CoreEvents } from '@static/events';
 import { AddonModScormPrefetchHandler } from '../../services/handlers/prefetch';
 import {
     AddonModScorm,
@@ -40,19 +38,22 @@ import {
     AddonModScormSyncResult,
 } from '../../services/scorm-sync';
 import {
-    ADDON_MOD_SCORM_COMPONENT,
+    ADDON_MOD_SCORM_COMPONENT_LEGACY,
     AddonModScormForceAttempt,
     AddonModScormMode,
     AddonModScormSkipView,
     ADDON_MOD_SCORM_DATA_SENT_EVENT,
     ADDON_MOD_SCORM_DATA_AUTO_SYNCED,
     ADDON_MOD_SCORM_PAGE_NAME,
+    ADDON_MOD_SCORM_COMPONENT,
 } from '../../constants';
-import { CoreWait } from '@singletons/wait';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CoreWait } from '@static/wait';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { CoreNetwork } from '@services/network';
-import { Subscription } from 'rxjs';
 import { CoreAlerts } from '@services/overlays/alerts';
+import { CoreCourseModuleNavigationComponent } from '@features/course/components/module-navigation/module-navigation';
+import { CoreCourseModuleInfoComponent } from '@features/course/components/module-info/module-info';
+import { CoreSharedModule } from '@/core/shared.module';
 
 /**
  * Component that displays a SCORM entry page.
@@ -61,16 +62,21 @@ import { CoreAlerts } from '@services/overlays/alerts';
     selector: 'addon-mod-scorm-index',
     templateUrl: 'addon-mod-scorm-index.html',
     styleUrl: 'index.scss',
+    imports: [
+        CoreSharedModule,
+        CoreCourseModuleInfoComponent,
+        CoreCourseModuleNavigationComponent,
+    ],
 })
 export class AddonModScormIndexComponent extends CoreCourseModuleMainActivityComponent implements OnInit, OnDestroy {
 
     @Input() autoPlayData?: AddonModScormAutoPlayData; // Data to use to play the SCORM automatically.
 
-    component = ADDON_MOD_SCORM_COMPONENT;
+    component = ADDON_MOD_SCORM_COMPONENT_LEGACY;
     pluginName = 'scorm';
 
     scorm?: AddonModScormScorm; // The SCORM object.
-    currentOrganization: Partial<AddonModScormOrganization> & { identifier: string} = {
+    currentOrganization: Partial<AddonModScormOrganization> & { identifier: string } = {
         identifier: '',
     }; // Selected organization.
 
@@ -97,7 +103,7 @@ export class AddonModScormIndexComponent extends CoreCourseModuleMainActivityCom
     onlineAttempts: AttemptGrade[] = []; // Grades for online attempts.
     offlineAttempts: AttemptGrade[] = []; // Grades for offline attempts.
     gradesExpanded = false;
-    isOnline: boolean;
+    readonly isOnline = CoreNetwork.onlineSignal;
 
     protected fetchContentDefaultError = 'addon.mod_scorm.errorgetscorm'; // Default error to show when loading contents.
     protected syncEventName = ADDON_MOD_SCORM_DATA_AUTO_SYNCED;
@@ -108,22 +114,6 @@ export class AddonModScormIndexComponent extends CoreCourseModuleMainActivityCom
     protected dataSentObserver?: CoreEventObserver; // To detect data sent to server.
     protected dataSent = false; // Whether some data was sent to server while playing the SCORM.
     protected useOnlinePlayer = false; // Whether the SCORM needs to be played using an online player.
-    protected onlineObserver: Subscription;
-
-    constructor(
-        protected content?: IonContent,
-        @Optional() courseContentsPage?: CoreCourseContentsPage,
-    ) {
-        super('AddonModScormIndexComponent', content, courseContentsPage);
-
-        this.isOnline = CoreNetwork.isOnline();
-        this.onlineObserver = CoreNetwork.onChange().subscribe(() => {
-            // Execute the callback in the Angular zone, so change detection doesn't stop working.
-            NgZone.run(() => {
-                this.isOnline = CoreNetwork.isOnline();
-            });
-        });
-    }
 
     /**
      * @inheritdoc
@@ -277,6 +267,7 @@ export class AddonModScormIndexComponent extends CoreCourseModuleMainActivityCom
     /**
      * Load SCORM package size if needed.
      *
+     * @param scorm Scorm.
      * @returns Promise resolved when done.
      */
     protected async loadPackageSize(scorm: AddonModScormScorm): Promise<void> {
@@ -291,6 +282,7 @@ export class AddonModScormIndexComponent extends CoreCourseModuleMainActivityCom
     /**
      * Fetch the structure of the SCORM (TOC).
      *
+     * @param scorm Scorm.
      * @returns Promise resolved when done.
      */
     protected async fetchStructure(scorm: AddonModScormScorm): Promise<void> {
@@ -327,6 +319,8 @@ export class AddonModScormIndexComponent extends CoreCourseModuleMainActivityCom
     /**
      * Get the grades of each attempt and the grade of the SCORM.
      *
+     * @param scorm Scorm.
+     * @param attempts Data about online and offline attempts.
      * @returns Promise resolved when done.
      */
     protected async getReportedGrades(scorm: AddonModScormScorm, attempts: AddonModScormAttemptCountResult): Promise<void> {
@@ -503,16 +497,16 @@ export class AddonModScormIndexComponent extends CoreCourseModuleMainActivityCom
      * Open a SCORM. It will download the SCORM package if it's not downloaded or it has changed.
      *
      * @param event Event.
-     * @param preview Wether open screen in preview mode or not.
+     * @param preview Whether open screen in preview mode or not.
      * @param scoId SCO that needs to be loaded when the SCORM is opened. If not defined, load first SCO.
      */
-    async open(event?: Event, preview: boolean = false, scoId?: number): Promise<void> {
+    async open(event?: Event, preview = false, scoId?: number): Promise<void> {
         event?.preventDefault();
         event?.stopPropagation();
 
         if (this.useOnlinePlayer) {
             // No need to download the package, just open it.
-            if (this.isOnline) {
+            if (this.isOnline()) {
                 this.openScorm(scoId, preview);
             }
 
@@ -567,8 +561,9 @@ export class AddonModScormIndexComponent extends CoreCourseModuleMainActivityCom
      * Open a SCORM package.
      *
      * @param scoId SCO ID.
+     * @param preview Whether to open the SCORM in preview mode or not.
      */
-    protected openScorm(scoId?: number, preview: boolean = false): void {
+    protected openScorm(scoId?: number, preview = false): void {
         const autoPlayData = this.autoPlayData;
 
         this.autoPlayData = undefined;
@@ -655,18 +650,11 @@ export class AddonModScormIndexComponent extends CoreCourseModuleMainActivityCom
         if (!result.updated && this.dataSent) {
             // The user sent data to server, but not in the sync process. Check if we need to fetch data.
             await CorePromiseUtils.ignoreErrors(
-                AddonModScormSync.prefetchAfterUpdate(AddonModScormPrefetchHandler.instance, this.module, this.courseId),
+                AddonModScormSync.prefetchModuleAfterUpdate(this.module, this.courseId),
             );
         }
 
         return result;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    ngOnDestroy(): void {
-        this.onlineObserver.unsubscribe();
     }
 
 }

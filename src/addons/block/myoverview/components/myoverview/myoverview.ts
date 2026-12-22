@@ -12,22 +12,22 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Component, OnInit, OnDestroy, Optional, OnChanges, SimpleChanges } from '@angular/core';
-import { CoreEventObserver, CoreEvents } from '@singletons/events';
-import { CoreTimeUtils } from '@services/utils/time';
+import { Component, OnInit, OnDestroy, OnChanges, SimpleChanges, inject } from '@angular/core';
+import { CoreEventObserver, CoreEvents } from '@static/events';
+import { CoreTime } from '@static/time';
 import { CoreSites, CoreSitesReadingStrategy } from '@services/sites';
 import {
     CoreCourses,
     CoreCoursesMyCoursesUpdatedEventData,
-    CoreCourseSummaryData,
+    CoreCourseSummaryExporterData,
 } from '@features/courses/services/courses';
 import { CoreCoursesHelper, CoreEnrolledCourseDataWithExtraInfoAndOptions } from '@features/courses/services/courses-helper';
-import { CoreCourseHelper, CorePrefetchStatusInfo } from '@features/course/services/course-helper';
+import { CoreCoursePrefetch, CorePrefetchStatusInfo } from '@features/course/services/course-prefetch';
 import { CoreCourseOptionsDelegate } from '@features/course/services/course-options-delegate';
 import { CoreBlockBaseComponent } from '@features/block/classes/base-block-component';
 import { CoreSite } from '@classes/sites/site';
-import { CorePromiseUtils } from '@singletons/promise-utils';
-import { CoreText } from '@singletons/text';
+import { CorePromiseUtils } from '@static/promise-utils';
+import { CoreText } from '@static/text';
 import { AddonCourseCompletion } from '@addons/coursecompletion/services/coursecompletion';
 import { IonSearchbar } from '@ionic/angular';
 import { CoreNavigator } from '@services/navigator';
@@ -35,7 +35,7 @@ import { PageLoadWatcher } from '@classes/page-load-watcher';
 import { PageLoadsManager } from '@classes/page-loads-manager';
 import { DownloadStatus } from '@/core/constants';
 import { CoreSharedModule } from '@/core/shared.module';
-import { CoreCoursesComponentsModule } from '@features/courses/components/components.module';
+import { CoreCoursesCourseListItemComponent } from '@features/courses/components/course-list-item/course-list-item';
 import {
     CORE_COURSES_MY_COURSES_UPDATED_EVENT,
     CoreCoursesMyCoursesUpdatedEventAction,
@@ -44,6 +44,7 @@ import {
 } from '@features/courses/constants';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { Translate } from '@singletons';
+import { CoreCourseDownloadStatusIcon } from '@features/course/constants';
 
 const FILTER_PRIORITY: AddonBlockMyOverviewTimeFilters[] =
     ['all', 'inprogress', 'future', 'past', 'favourite', 'allincludinghidden', 'hidden', 'custom'];
@@ -55,10 +56,9 @@ const FILTER_PRIORITY: AddonBlockMyOverviewTimeFilters[] =
     selector: 'addon-block-myoverview',
     templateUrl: 'addon-block-myoverview.html',
     styleUrl: 'myoverview.scss',
-    standalone: true,
     imports: [
         CoreSharedModule,
-        CoreCoursesComponentsModule,
+        CoreCoursesCourseListItemComponent,
     ],
 })
 export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implements OnInit, OnDestroy, OnChanges {
@@ -66,7 +66,7 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
     filteredCourses: CoreEnrolledCourseDataWithExtraInfoAndOptions[] = [];
 
     prefetchCoursesData: CorePrefetchStatusInfo = {
-        icon: '',
+        icon: CoreCourseDownloadStatusIcon.NOT_DOWNLOADABLE,
         statusTranslatable: 'core.loading',
         status: DownloadStatus.DOWNLOADABLE_NOT_DOWNLOADED,
         loading: true,
@@ -114,13 +114,13 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
     protected fetchContentDefaultError = 'Error getting my overview data.';
     protected gradePeriodAfter = 0;
     protected gradePeriodBefore = 0;
-    protected today = 0;
     protected firstLoadWatcher?: PageLoadWatcher;
     protected loadsManager: PageLoadsManager;
 
-    constructor(@Optional() loadsManager?: PageLoadsManager) {
-        super('AddonBlockMyOverviewComponent');
+    constructor() {
+        super();
 
+        const loadsManager = inject(PageLoadsManager, { optional: true });
         this.loadsManager = loadsManager ?? new PageLoadsManager();
     }
 
@@ -470,7 +470,7 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
                 return this.refreshContent(true);
             }
 
-            course.lastaccess = CoreTimeUtils.timestamp();
+            course.lastaccess = CoreTime.timestamp();
 
             await this.invalidateCourseList();
             await this.filterCourses();
@@ -490,7 +490,8 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
 
         this.prefetchIconsInitialized = true;
 
-        this.prefetchCoursesData = await CoreCourseHelper.initPrefetchCoursesIcons(this.filteredCourses, this.prefetchCoursesData);
+        this.prefetchCoursesData =
+            await CoreCoursePrefetch.initPrefetchCoursesIcons(this.filteredCourses, this.prefetchCoursesData);
     }
 
     /**
@@ -502,7 +503,7 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
         const initialIcon = this.prefetchCoursesData.icon;
 
         try {
-            await CoreCourseHelper.prefetchCourses(this.filteredCourses, this.prefetchCoursesData);
+            await CoreCoursePrefetch.prefetchCourses(this.filteredCourses, this.prefetchCoursesData);
         } catch (error) {
             if (!this.isDestroyed) {
                 CoreAlerts.showError(error, { default: Translate.instant('core.course.errordownloadingcourse') });
@@ -578,9 +579,6 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
         } else {
             this.saveFilters(timeFilter);
 
-            // Update today date.
-            this.today = Date.now();
-
             // Apply filters.
             switch(timeFilter) {
                 case 'allincludinghidden':
@@ -627,7 +625,7 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
             }
         }
 
-        this.sortCourses(this.sort.selected);
+        this.sortCourses(false);
 
         // Refresh prefetch data (if enabled).
         this.prefetchIconsInitialized = false;
@@ -652,15 +650,15 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
     /**
      * Sort courses
      *
-     * @param sort Sort by value.
+     * @param saveSort Whether to save the sort option.
      */
-    sortCourses(sort: string): void {
+    sortCourses(saveSort = true): void {
         if (!this.sort.enabled) {
             return;
         }
 
-        if (this.sort.selected != sort) {
-            this.saveSort(sort);
+        if (saveSort) {
+            this.saveSort(this.sort.selected);
         }
 
         if (this.sort.selected == 'lastaccess') {
@@ -718,21 +716,10 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
     }
 
     /**
-     * Option selected save and apply filter.
-     *
-     * @param selected Option selected.
-     * @returns Promise resolved when done.
-     */
-    async filterOptionsChanged(selected: string): Promise<void> {
-        this.filters.timeFilterSelected = selected;
-        this.filterCourses();
-    }
-
-    /**
      * Go to search courses.
      */
     async openSearch(): Promise<void> {
-        CoreNavigator.navigateToSitePath('courses/list', { params : { mode: 'search' } });
+        CoreNavigator.navigateToSitePath('courses/list', { params : { mode: 'search', searchText: this.textFilter.trim() } });
     }
 
     /**
@@ -778,8 +765,8 @@ export class AddonBlockMyOverviewComponent extends CoreBlockBaseComponent implem
      * @returns Whether it has meaningful changes.
      */
     protected async customFilterCoursesHaveMeaningfulChanges(
-        previousCourses: CoreCourseSummaryData[],
-        newCourses: CoreCourseSummaryData[],
+        previousCourses: CoreCourseSummaryExporterData[],
+        newCourses: CoreCourseSummaryExporterData[],
     ): Promise<boolean> {
         if (previousCourses.length !== newCourses.length) {
             return true;

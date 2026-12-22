@@ -17,7 +17,7 @@ import { CoreAnyError, CoreError, CoreErrorDebug } from '@classes/errors/error';
 import { makeSingleton, Translate } from '@singletons';
 import { AlertButton } from '@ionic/angular';
 import { CoreWSError } from '@classes/errors/wserror';
-import { CoreText } from '@singletons/text';
+import { CoreText } from '@static/text';
 import { CoreCanceledError } from '@classes/errors/cancelederror';
 import { CoreSilentError } from '@classes/errors/silenterror';
 import { CoreNetworkError } from '@classes/errors/network-error';
@@ -43,7 +43,7 @@ export class CoreErrorHelperService {
         }
 
         // Local error. Add an extra warning.
-        return errorMessage + '<br><br>' + Translate.instant('core.errorsomedatanotdownloaded');
+        return `${errorMessage}<br><br>${Translate.instant('core.errorsomedatanotdownloaded')}`;
     }
 
     /**
@@ -273,7 +273,7 @@ export class CoreErrorHelperService {
      */
     logUnhandledError(message: string, error: unknown): void {
        // eslint-disable-next-line no-console
-       console.error('Unhandled error: '+message, error);
+       console.error(`Unhandled error: ${message}`, error);
     }
 
 }

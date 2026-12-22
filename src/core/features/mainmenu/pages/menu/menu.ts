@@ -12,26 +12,29 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Component, OnInit, OnDestroy, ViewChild } from '@angular/core';
+import { Component, OnInit, OnDestroy, effect, viewChild, signal, ElementRef, inject, computed } from '@angular/core';
 import { IonTabs } from '@ionic/angular';
 import { BackButtonEvent } from '@ionic/core';
 import { Subscription } from 'rxjs';
 
-import { CoreEvents, CoreEventObserver } from '@singletons/events';
+import { CoreEvents, CoreEventObserver } from '@static/events';
 import { CoreMainMenu } from '../../services/mainmenu';
-import { CoreMainMenuDelegate, CoreMainMenuHandlerToDisplay } from '../../services/mainmenu-delegate';
+import {
+    CoreMainMenuDelegate,
+    CoreMainMenuHandlerToDisplay,
+    CoreMainMenuPageNavHandlerToDisplay,
+} from '../../services/mainmenu-delegate';
 import { Router } from '@singletons';
-import { CoreUtils } from '@singletons/utils';
+import { CoreUtils } from '@static/utils';
 import { CoreAriaRoleTab, CoreAriaRoleTabFindable } from '@classes/aria-role-tab';
 import { CoreNavigator } from '@services/navigator';
 import { filter } from 'rxjs/operators';
 import { NavigationEnd } from '@angular/router';
-import { trigger, state, style, transition, animate } from '@angular/animations';
 import { CoreSites } from '@services/sites';
-import { CoreDom } from '@singletons/dom';
-import { CoreLogger } from '@singletons/logger';
+import { CoreDom } from '@static/dom';
+import { CoreLogger } from '@static/logger';
 import { CorePlatform } from '@services/platform';
-import { CoreWait } from '@singletons/wait';
+import { CoreWait } from '@static/wait';
 import { CoreMainMenuDeepLinkManager } from '@features/mainmenu/classes/deep-link-manager';
 import { CoreSiteInfoUserHomepage } from '@classes/sites/unauthenticated-site';
 import { CoreContentLinksHelper } from '@features/contentlinks/services/contentlinks-helper';
@@ -39,9 +42,12 @@ import {
     MAIN_MENU_MORE_PAGE_NAME,
     MAIN_MENU_HANDLER_BADGE_UPDATED_EVENT,
     MAIN_MENU_VISIBILITY_UPDATED_EVENT,
+    CoreMainMenuPlacement,
 } from '@features/mainmenu/constants';
-
-const ANIMATION_DURATION = 500;
+import { CoreSharedModule } from '@/core/shared.module';
+import { CoreMainMenuUserButtonComponent } from '../../components/user-menu-button/user-menu-button';
+import { BackButtonPriority } from '@/core/constants';
+import { CoreKeyboard } from '@static/keyboard';
 
 /**
  * Page that displays the main menu of the app.
@@ -49,39 +55,37 @@ const ANIMATION_DURATION = 500;
 @Component({
     selector: 'page-core-mainmenu',
     templateUrl: 'menu.html',
-    animations: [
-        trigger('menuVisibilityAnimation', [
-            state('hidden', style({
-                height: 0,
-                visibility: 'hidden',
-                transform: 'translateY(100%)',
-            })),
-            state('visible', style({
-                visibility: 'visible',
-            })),
-            transition('visible => hidden', [
-                style({ transform: 'translateY(0)' }),
-                animate(`${ANIMATION_DURATION}ms ease-in-out`, style({ transform: 'translateY(100%)' })),
-            ]),
-            transition('hidden => visible', [
-                style({ transform: 'translateY(100%)',  visibility: 'visible', height: '*' }),
-                animate(`${ANIMATION_DURATION}ms ease-in-out`, style({ transform: 'translateY(0)' })),
-            ]),
-        ])],
     styleUrl: 'menu.scss',
+    imports: [
+        CoreSharedModule,
+        CoreMainMenuUserButtonComponent,
+    ],
 })
-export class CoreMainMenuPage implements OnInit, OnDestroy {
+export default class CoreMainMenuPage implements OnInit, OnDestroy {
 
-    tabs: CoreMainMenuHandlerToDisplay[] = [];
+    readonly tabsPlacement = signal<CoreMainMenuPlacement>(CoreMainMenuPlacement.BOTTOM);
+    readonly isMainScreen = signal(false);
+    readonly visibility = computed(() => {
+        const tabsPlacement = this.tabsPlacement();
+        const isMainScreen = this.isMainScreen();
+
+        const visibility = tabsPlacement === CoreMainMenuPlacement.SIDE
+            ? ''
+            : (isMainScreen ? 'visible' : 'hidden');
+
+        return visibility;
+    });
+
+    readonly hiddenAnimationFinished = signal(false);
+
+    tabs: HandlerToDisplay[] = [];
     allHandlers?: CoreMainMenuHandlerToDisplay[];
-    loaded = false;
+    readonly loaded = signal(false);
     showTabs = false;
-    tabsPlacement: 'bottom' | 'side' = 'bottom';
     morePageName = MAIN_MENU_MORE_PAGE_NAME;
     selectedTab?: string;
-    isMainScreen = false;
     moreBadge = false;
-    visibility = 'hidden';
+    loadingTabsLength = this.getLoadingTabsLength();
 
     protected subscription?: Subscription;
     protected navSubscription?: Subscription;
@@ -93,7 +97,8 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
     protected firstSelectedTab?: string;
     protected logger: CoreLogger;
 
-    @ViewChild('mainTabs') mainTabs?: IonTabs;
+    readonly mainTabs = viewChild.required<IonTabs>('mainTabs');
+    protected hostElement: HTMLElement = inject(ElementRef).nativeElement;
 
     tabAction: CoreMainMenuRoleTab;
 
@@ -106,9 +111,30 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
         this.navSubscription = Router.events
             .pipe(filter(event => event instanceof NavigationEnd))
             .subscribe(() => {
-                this.isMainScreen = !this.mainTabs?.outlet.canGoBack();
-                this.updateVisibility();
+                this.isMainScreen.set(!this.mainTabs().outlet?.canGoBack());
             });
+
+        if (CorePlatform.isIOS()) {
+            effect(() => {
+                const shown = CoreKeyboard.keyboardShownSignal();
+                // In iOS, the resize event is triggered before the keyboard is opened/closed and not triggered again once done.
+                // Init handlers again once keyboard is closed since the resize event doesn't have the updated height.
+                if (!shown) {
+                    this.updateHandlers();
+
+                    // If the device is slow it can take a bit more to update the window height. Retry in a few ms.
+                    setTimeout(() => {
+                        this.updateHandlers();
+                    }, 250);
+                }
+            });
+        }
+
+        effect(() => {
+            this.visibility();
+            // Tabs changed visibility, reset hidden animation.
+            this.hiddenAnimationFinished.set(false);
+        });
     }
 
     /**
@@ -119,8 +145,7 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
 
         this.initAfterLoginNavigations();
 
-        this.isMainScreen = !this.mainTabs?.outlet.canGoBack();
-        this.updateVisibility();
+        this.isMainScreen.set(!this.mainTabs().outlet?.canGoBack());
 
         this.subscription = CoreMainMenuDelegate.getHandlersObservable().subscribe((handlers) => {
             const previousHandlers = this.allHandlers;
@@ -130,7 +155,7 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
         });
 
         this.badgeUpdateObserver = CoreEvents.on(MAIN_MENU_HANDLER_BADGE_UPDATED_EVENT, (data) => {
-            if (data.siteId == CoreSites.getCurrentSiteId()) {
+            if (data.siteId === CoreSites.getCurrentSiteId()) {
                 this.updateMoreBadge();
             }
         });
@@ -140,21 +165,17 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
         });
         document.addEventListener('ionBackButton', this.backButtonFunction);
 
-        if (CorePlatform.isIOS()) {
-            // In iOS, the resize event is triggered before the keyboard is opened/closed and not triggered again once done.
-            // Init handlers again once keyboard is closed since the resize event doesn't have the updated height.
-            this.keyboardObserver = CoreEvents.on(CoreEvents.KEYBOARD_CHANGE, (kbHeight: number) => {
-                if (kbHeight === 0) {
-                    this.updateHandlers();
-
-                    // If the device is slow it can take a bit more to update the window height. Retry in a few ms.
-                    setTimeout(() => {
-                        this.updateHandlers();
-                    }, 250);
-                }
-            });
-        }
         CoreEvents.trigger(CoreEvents.MAIN_HOME_LOADED);
+
+        const tabBar = this.hostElement.querySelector('ion-tab-bar');
+        tabBar?.addEventListener('animationend', (ev) => {
+            if (ev.animationName === 'slideOutBottom' &&
+                !this.isMainScreen() && this.tabsPlacement() === CoreMainMenuPlacement.BOTTOM) {
+                this.hiddenAnimationFinished.set(true);
+            }
+
+            CoreEvents.trigger(MAIN_MENU_VISIBILITY_UPDATED_EVENT);
+        });
     }
 
     /**
@@ -166,25 +187,30 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
         if (!this.allHandlers) {
             return;
         }
-        this.tabsPlacement = CoreMainMenu.getTabPlacement();
-        this.updateVisibility();
 
-        const handlers = this.allHandlers
-            .filter((handler) => !handler.onlyInMore)
+        this.tabsPlacement.set(CoreMainMenu.getTabPlacement());
+
+        this.loadingTabsLength = this.getLoadingTabsLength();
+
+        const handlers = CoreMainMenuDelegate.skipOnlyMoreHandlers(this.allHandlers)
             .slice(0, CoreMainMenu.getNumItems()); // Get main handlers.
 
         // Re-build the list of tabs. If a handler is already in the list, use existing object to prevent re-creating the tab.
-        const newTabs: CoreMainMenuHandlerToDisplay[] = [];
+        const newTabs: HandlerToDisplay[] = [];
 
         for (let i = 0; i < handlers.length; i++) {
-            const handler = handlers[i];
+            const handler = handlers[i] as HandlerToDisplay;
 
             // Check if the handler is already in the tabs list. If so, use it.
-            const tab = this.tabs.find((tab) => tab.page == handler.page);
+            const tab = this.tabs.find((tab) => tab.page === handler.page);
+            if (tab) {
+                tab.hide = false;
+            }
 
-            tab ? tab.hide = false : null;
+            // @todo: Ideally we shouldn't modify the original handler, but right now the badge is modified in the original
+            // handler so we need to keep the reference.
             handler.hide = false;
-            handler.id = handler.id || 'core-mainmenu-' + CoreUtils.getUniqueId('CoreMainMenuPage');
+            handler.id = handler.id || `core-mainmenu-${CoreUtils.getUniqueId('CoreMainMenuPage')}`;
 
             newTabs.push(tab || handler);
         }
@@ -199,14 +225,14 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
         let removedHandlersPages: string[] = [];
         if (previousHandlers) {
             const allHandlers = this.allHandlers;
-            removedHandlersPages = previousHandlers.map(handler => handler.page)
-                .filter(page => !allHandlers.some(handler => handler.page === page));
+            removedHandlersPages = previousHandlers.filter(handler => 'page' in handler).map(handler => handler.page)
+                .filter(page => !allHandlers.some(handler => 'page' in handler && handler.page === page));
         }
 
         const mainMenuTab = CoreNavigator.getCurrentMainMenuTab();
-        this.loaded = CoreMainMenuDelegate.areHandlersLoaded();
+        this.loaded.set(CoreMainMenuDelegate.areHandlersLoaded());
 
-        if (this.loaded && (!mainMenuTab || removedHandlersPages.includes(mainMenuTab))) {
+        if (this.loaded() && (!mainMenuTab || removedHandlersPages.includes(mainMenuTab))) {
             // No tab selected or handler no longer available, select the first one.
             await CoreWait.nextTick();
 
@@ -220,6 +246,17 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
                 params: tabPageParams,
             });
         }
+    }
+
+    /**
+     * Calculates the total number of loading placeholders to display in the main menu.
+     *
+     * @returns The total number of loading tabs to display.
+     */
+    protected getLoadingTabsLength(): number {
+        const isBottomPlacement = this.tabsPlacement() === CoreMainMenuPlacement.BOTTOM;
+
+        return CoreMainMenu.getNumItems() + (isBottomPlacement ? 1 : 2); // +1 for the "More" tab and user button.
     }
 
     /**
@@ -263,12 +300,12 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
         }
 
         // Calculate the main handlers not to display them in this view.
-        const mainHandlers = this.allHandlers
-            .filter((handler) => !handler.onlyInMore)
+        const mainHandlers = CoreMainMenuDelegate.skipOnlyMoreHandlers(this.allHandlers)
             .slice(0, CoreMainMenu.getNumItems());
 
         // Use only the handlers that don't appear in the main view.
-        this.moreBadge = this.allHandlers.some((handler) => mainHandlers.indexOf(handler) == -1 && !!handler.badge);
+        this.moreBadge = this.allHandlers.some((handler) =>
+            'badge' in handler && !!handler.badge && mainHandlers.indexOf(handler) === -1);
     }
 
     /**
@@ -287,25 +324,12 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
      * Selected tab has changed.
      *
      * @param event Event.
+     * @param event.tab Selected tab.
      */
-    tabChanged(event: {tab: string}): void {
+    tabChanged(event: { tab: string }): void {
         this.selectedTab = event.tab;
         this.firstSelectedTab = this.firstSelectedTab ?? event.tab;
         this.selectHistory.push(event.tab);
-    }
-
-    /**
-     * Update menu visibility.
-     */
-    protected updateVisibility(): void {
-        const visibility = this.tabsPlacement == 'side' ? '' : (this.isMainScreen ? 'visible' : 'hidden');
-
-        if (visibility === this.visibility) {
-            return;
-        }
-
-        this.visibility = visibility;
-        this.notifyVisibilityUpdated();
     }
 
     /**
@@ -314,8 +338,7 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
      * @param event Event.
      */
     protected backButtonClicked(event: BackButtonEvent): void {
-        // Use a priority lower than 0 (navigation).
-        event.detail.register(-10, async (processNextHandler: () => void) => {
+        event.detail.register(BackButtonPriority.MAIN_MENU, async (processNextHandler: () => void) => {
             // This callback can be called at the same time as Ionic's back navigation callback.
             // Check if user is already at the root of a tab.
             const isMainMenuRoot = await this.currentRouteIsMainMenuRoot();
@@ -331,7 +354,7 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
                 // Remove curent and previous tabs from history.
                 this.selectHistory = this.selectHistory.filter((tab) => this.selectedTab != tab && previousTab != tab);
 
-                this.mainTabs?.select(previousTab);
+                this.mainTabs()?.select(previousTab);
 
                 return;
             }
@@ -339,7 +362,7 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
             if (this.firstSelectedTab && this.selectedTab != this.firstSelectedTab) {
                 // All history is gone but we are not in the first selected tab.
                 this.selectHistory = [];
-                this.mainTabs?.select(this.firstSelectedTab);
+                this.mainTabs()?.select(this.firstSelectedTab);
 
                 return;
             }
@@ -356,17 +379,6 @@ export class CoreMainMenuPage implements OnInit, OnDestroy {
     protected async currentRouteIsMainMenuRoot(): Promise<boolean> {
         // Check if the current route is the root of the current main menu tab.
         return !!CoreNavigator.getCurrentRoute({ routeData: { mainMenuTabRoot: CoreNavigator.getCurrentMainMenuTab() } });
-    }
-
-    /**
-     * Notify that the menu visibility has been updated.
-     */
-    protected async notifyVisibilityUpdated(): Promise<void> {
-        await CoreWait.nextTick();
-        await CoreWait.wait(ANIMATION_DURATION);
-        await CoreWait.nextTick();
-
-        CoreEvents.trigger(MAIN_MENU_VISIBILITY_UPDATED_EVENT);
     }
 
 }
@@ -398,14 +410,26 @@ class CoreMainMenuRoleTab extends CoreAriaRoleTab<CoreMainMenuPage> {
      * @inheritdoc
      */
     isHorizontal(): boolean {
-        return this.componentInstance.tabsPlacement == 'bottom';
+        return this.componentInstance.tabsPlacement() === CoreMainMenuPlacement.BOTTOM;
     }
 
     /**
      * @inheritdoc
      */
     selectTab(tabId: string): void {
-        this.componentInstance.mainTabs?.select(tabId);
+        this.componentInstance.mainTabs()?.select(tabId);
     }
 
 }
+
+type HandlerToDisplay = CoreMainMenuPageNavHandlerToDisplay & {
+    /**
+     * Hide tab. Used then resizing.
+     */
+    hide?: boolean;
+
+    /**
+     * Used to control tabs.
+     */
+    id?: string;
+};

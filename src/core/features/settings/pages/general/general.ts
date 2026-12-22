@@ -12,22 +12,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Component } from '@angular/core';
-import { CoreConstants } from '@/core/constants';
+import { Component, Type } from '@angular/core';
+import { CoreConstants, CoreConfigSettingKey } from '@/core/constants';
 import { CoreConfig } from '@services/config';
-import { CoreEvents } from '@singletons/events';
 import { CoreLang } from '@services/lang';
 import { CoreSettingsHelper, CoreColorScheme, CoreZoomLevel } from '../../services/settings-helper';
-import { CoreIframeUtils } from '@services/utils/iframe';
+import { CoreIframe } from '@static/iframe';
 import { Translate } from '@singletons';
 import { CoreSites } from '@services/sites';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { AlertButton } from '@ionic/angular';
 import { CoreNavigator } from '@services/navigator';
 import { CorePlatform } from '@services/platform';
 import { CoreAnalytics } from '@services/analytics';
 import { CoreNative } from '@features/native/services/native';
 import { CoreAlerts } from '@services/overlays/alerts';
+import { CoreSharedModule } from '@/core/shared.module';
+import { CoreEditorService } from '@features/editor/services/editor';
 
 /**
  * Page that displays the general settings.
@@ -36,15 +37,17 @@ import { CoreAlerts } from '@services/overlays/alerts';
     selector: 'page-core-app-settings-general',
     templateUrl: 'general.html',
     styleUrl: 'general.scss',
+    imports: [
+        CoreSharedModule,
+    ],
 })
-export class CoreSettingsGeneralPage {
+export default class CoreSettingsGeneralPage {
 
     languages: { code: string; name: string }[] = [];
     selectedLanguage = '';
     zoomLevels: { value: CoreZoomLevel; style: number; selected: boolean }[] = [];
     selectedZoomLevel = CoreZoomLevel.NONE;
     pinchToZoom = false;
-    richTextEditor = true;
     debugDisplay = false;
     analyticsAvailable = false;
     analyticsEnabled = false;
@@ -53,6 +56,8 @@ export class CoreSettingsGeneralPage {
     colorSchemeDisabled = false;
     isAndroid = false;
     displayIframeHelp = false;
+
+    protected editorSettingsComponentClass?: Type<unknown>;
 
     constructor() {
         this.asyncInit();
@@ -85,7 +90,7 @@ export class CoreSettingsGeneralPage {
             } else {
                 this.isAndroid = CorePlatform.isAndroid();
                 this.colorSchemes = CoreSettingsHelper.getAllowedColorSchemes();
-                this.selectedScheme = await CoreConfig.get(CoreConstants.SETTINGS_COLOR_SCHEME, CoreColorScheme.LIGHT);
+                this.selectedScheme = await CoreConfig.get(CoreConfigSettingKey.COLOR_SCHEME, CoreColorScheme.LIGHT);
             }
         }
 
@@ -101,16 +106,16 @@ export class CoreSettingsGeneralPage {
 
         this.pinchToZoom = await CoreSettingsHelper.getPinchToZoom();
 
-        this.richTextEditor = await CoreConfig.get(CoreConstants.SETTINGS_RICH_TEXT_EDITOR, true);
+        this.editorSettingsComponentClass = await CoreEditorService.getSettingsComponentClass();
 
-        this.debugDisplay = await CoreConfig.get(CoreConstants.SETTINGS_DEBUG_DISPLAY, false);
+        this.debugDisplay = await CoreConfig.get(CoreConfigSettingKey.DEBUG_DISPLAY, false);
 
         this.analyticsAvailable = await CoreAnalytics.isAnalyticsAvailable();
         if (this.analyticsAvailable) {
-            this.analyticsEnabled = await CoreConfig.get(CoreConstants.SETTINGS_ANALYTICS_ENABLED, true);
+            this.analyticsEnabled = await CoreConfig.get(CoreConfigSettingKey.ANALYTICS_ENABLED, true);
         }
 
-        this.displayIframeHelp = CoreIframeUtils.shouldDisplayHelp();
+        this.displayIframeHelp = CoreIframe.shouldDisplayHelp();
     }
 
     /**
@@ -134,7 +139,7 @@ export class CoreSettingsGeneralPage {
         try {
             await CoreLang.changeCurrentLanguage(this.selectedLanguage);
         } finally {
-            const langName = this.languages.find((lang) => lang.code == this.selectedLanguage)?.name;
+            const langName = this.languages.find((lang) => lang.code === this.selectedLanguage)?.name;
 
             const buttons: AlertButton[] = [
                 {
@@ -180,8 +185,6 @@ export class CoreSettingsGeneralPage {
         const sites = await CoreSites.getSitesInstances();
         await CorePromiseUtils.ignoreErrors(Promise.all(sites.map((site) => site.invalidateWsCache())));
 
-        CoreEvents.trigger(CoreEvents.LANGUAGE_CHANGED, this.selectedLanguage);
-
         CoreNavigator.navigate('/reload', {
             reset: true,
         });
@@ -206,7 +209,7 @@ export class CoreSettingsGeneralPage {
         });
 
         CoreSettingsHelper.applyZoomLevel(this.selectedZoomLevel);
-        CoreConfig.set(CoreConstants.SETTINGS_ZOOM_LEVEL, this.selectedZoomLevel);
+        CoreConfig.set(CoreConfigSettingKey.ZOOM_LEVEL, this.selectedZoomLevel);
     }
 
     /**
@@ -219,7 +222,7 @@ export class CoreSettingsGeneralPage {
         ev.preventDefault();
 
         CoreSettingsHelper.applyPinchToZoom(this.pinchToZoom);
-        CoreConfig.set(CoreConstants.SETTINGS_PINCH_TO_ZOOM, this.pinchToZoom ? 1 : 0);
+        CoreConfig.set(CoreConfigSettingKey.PINCH_TO_ZOOM, this.pinchToZoom ? 1 : 0);
     }
 
     /**
@@ -232,19 +235,7 @@ export class CoreSettingsGeneralPage {
         ev.preventDefault();
 
         CoreSettingsHelper.setColorScheme(this.selectedScheme);
-        CoreConfig.set(CoreConstants.SETTINGS_COLOR_SCHEME, this.selectedScheme);
-    }
-
-    /**
-     * Called when the rich text editor is enabled or disabled.
-     *
-     * @param ev Event
-     */
-    richTextEditorChanged(ev: Event): void {
-        ev.stopPropagation();
-        ev.preventDefault();
-
-        CoreConfig.set(CoreConstants.SETTINGS_RICH_TEXT_EDITOR, this.richTextEditor ? 1 : 0);
+        CoreConfig.set(CoreConfigSettingKey.COLOR_SCHEME, this.selectedScheme);
     }
 
     /**
@@ -256,7 +247,7 @@ export class CoreSettingsGeneralPage {
         ev.stopPropagation();
         ev.preventDefault();
 
-        CoreConfig.set(CoreConstants.SETTINGS_DEBUG_DISPLAY, this.debugDisplay ? 1 : 0);
+        CoreConfig.set(CoreConfigSettingKey.DEBUG_DISPLAY, this.debugDisplay ? 1 : 0);
         CoreAlerts.setDebugDisplay(this.debugDisplay);
     }
 
@@ -271,7 +262,7 @@ export class CoreSettingsGeneralPage {
 
         await CoreAnalytics.enableAnalytics(this.analyticsEnabled);
 
-        CoreConfig.set(CoreConstants.SETTINGS_ANALYTICS_ENABLED, this.analyticsEnabled ? 1 : 0);
+        CoreConfig.set(CoreConfigSettingKey.ANALYTICS_ENABLED, this.analyticsEnabled ? 1 : 0);
     }
 
     /**

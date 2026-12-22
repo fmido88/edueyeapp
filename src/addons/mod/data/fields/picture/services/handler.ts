@@ -23,11 +23,11 @@ import { Injectable, Type } from '@angular/core';
 import { CoreFileUploader, CoreFileUploaderStoreFilesResult } from '@features/fileuploader/services/fileuploader';
 import { FileEntry } from '@awesome-cordova-plugins/file/ngx';
 import { CoreFileSession } from '@services/file-session';
-import { CoreFormFields } from '@singletons/form';
+import { CoreFormFields } from '@static/form';
 import { makeSingleton, Translate } from '@singletons';
 import { CoreFileEntry } from '@services/file-helper';
 import type { AddonModDataFieldPluginBaseComponent } from '@addons/mod/data/classes/base-field-plugin-component';
-import { ADDON_MOD_DATA_COMPONENT } from '@addons/mod/data/constants';
+import { ADDON_MOD_DATA_COMPONENT_LEGACY } from '@addons/mod/data/constants';
 
 /**
  * Handler for picture data field plugin.
@@ -54,7 +54,7 @@ export class AddonModDataFieldPictureHandlerService implements AddonModDataField
         field: AddonModDataField,
         inputData: CoreFormFields<string>,
     ): AddonModDataSearchEntriesAdvancedFieldFormatted[] {
-        const fieldName = 'f_' + field.id;
+        const fieldName = `f_${field.id}`;
 
         if (inputData[fieldName]) {
             return [{
@@ -71,7 +71,7 @@ export class AddonModDataFieldPictureHandlerService implements AddonModDataField
      */
     getFieldEditData(field: AddonModDataField, inputData: CoreFormFields<string>): AddonModDataSubfieldData[] {
         const files = this.getFieldEditFiles(field);
-        const fieldName = 'f_' + field.id + '_alttext';
+        const fieldName = `f_${field.id}_alttext`;
 
         return [
             {
@@ -91,7 +91,7 @@ export class AddonModDataFieldPictureHandlerService implements AddonModDataField
      * @inheritdoc
      */
     getFieldEditFiles(field: AddonModDataField): CoreFileEntry[] {
-        return CoreFileSession.getFiles(ADDON_MOD_DATA_COMPONENT, field.dataid + '_' + field.id);
+        return CoreFileSession.getFiles(ADDON_MOD_DATA_COMPONENT_LEGACY, `${field.dataid}_${field.id}`);
     }
 
     /**
@@ -102,7 +102,7 @@ export class AddonModDataFieldPictureHandlerService implements AddonModDataField
         inputData: CoreFormFields<string>,
         originalFieldData: AddonModDataEntryField,
     ): boolean {
-        const fieldName = 'f_' + field.id + '_alttext';
+        const fieldName = `f_${field.id}_alttext`;
         const altText = inputData[fieldName] || '';
         const originalAltText = originalFieldData?.content1 || '';
         if (altText != originalAltText) {

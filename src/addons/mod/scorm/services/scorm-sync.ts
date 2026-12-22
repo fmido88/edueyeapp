@@ -19,10 +19,9 @@ import { CoreCourse } from '@features/course/services/course';
 import { CoreCourseLogHelper } from '@features/course/services/log-helper';
 import { CoreSites, CoreSitesReadingStrategy } from '@services/sites';
 import { CoreSync, CoreSyncResult } from '@services/sync';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { makeSingleton, Translate } from '@singletons';
-import { CoreEvents } from '@singletons/events';
-import { AddonModScormPrefetchHandler } from './handlers/prefetch';
+import { CoreEvents } from '@static/events';
 import {
     AddonModScorm,
     AddonModScormAttemptCountResult,
@@ -31,7 +30,12 @@ import {
     AddonModScormUserDataMap,
 } from './scorm';
 import { AddonModScormOffline } from './scorm-offline';
-import { ADDON_MOD_SCORM_COMPONENT, ADDON_MOD_SCORM_DATA_AUTO_SYNCED } from '../constants';
+import {
+    ADDON_MOD_SCORM_COMPONENT,
+    ADDON_MOD_SCORM_COMPONENT_LEGACY,
+    ADDON_MOD_SCORM_DATA_AUTO_SYNCED,
+    ADDON_MOD_SCORM_MODNAME,
+} from '../constants';
 
 /**
  * Service to sync SCORMs.
@@ -93,7 +97,7 @@ export class AddonModScormSyncProvider extends CoreCourseActivitySyncBaseProvide
 
             await CorePromiseUtils.ignoreErrors(AddonModScormOffline.deleteAttempt(scormId, attempt, siteId));
 
-            // eslint-disable-next-line id-blacklist
+            // eslint-disable-next-line id-denylist
             warnings.push(Translate.instant('addon.mod_scorm.warningofflinedatadeleted', { number: attempt }));
         } else {
             // Add the attempt at the end.
@@ -196,9 +200,9 @@ export class AddonModScormSyncProvider extends CoreCourseActivitySyncBaseProvide
         if (updated) {
             try {
                 // Update downloaded data.
-                const module = await CoreCourse.getModuleBasicInfoByInstance(scorm.id, 'scorm', { siteId });
+                const module = await CoreCourse.getModuleBasicInfoByInstance(scorm.id, ADDON_MOD_SCORM_MODNAME, { siteId });
 
-                await this.prefetchAfterUpdate(AddonModScormPrefetchHandler.instance, module, scorm.course, undefined, siteId);
+                await this.prefetchModuleAfterUpdate(module, scorm.course, undefined, siteId);
             } catch {
                 // Ignore errors.
             }
@@ -244,7 +248,7 @@ export class AddonModScormSyncProvider extends CoreCourseActivitySyncBaseProvide
         attempt: number,
         cmId: number,
         siteId: string,
-    ): Promise<{incomplete: boolean; timecreated?: number}> {
+    ): Promise<{ incomplete: boolean; timecreated?: number }> {
 
         // Check if last offline attempt is incomplete.
         const incomplete = await AddonModScorm.isAttemptIncomplete(scormId, attempt, {
@@ -439,7 +443,7 @@ export class AddonModScormSyncProvider extends CoreCourseActivitySyncBaseProvide
      * Try to synchronize all the SCORMs in a certain site or in all sites.
      *
      * @param siteId Site ID to sync. If not defined, sync all sites.
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
     syncAllScorms(siteId?: string, force?: boolean): Promise<void> {
@@ -449,7 +453,7 @@ export class AddonModScormSyncProvider extends CoreCourseActivitySyncBaseProvide
     /**
      * Sync all SCORMs on a site.
      *
-     * @param force Wether to force sync or not.
+     * @param force Whether to force sync or not.
      * @param siteId Site ID to sync.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
@@ -585,7 +589,7 @@ export class AddonModScormSyncProvider extends CoreCourseActivitySyncBaseProvide
 
         // Verify that SCORM isn't blocked.
         if (CoreSync.isBlocked(ADDON_MOD_SCORM_COMPONENT, scorm.id, siteId)) {
-            this.logger.debug('Cannot sync SCORM ' + scorm.id + ' because it is blocked.');
+            this.logger.debug(`Cannot sync SCORM ${scorm.id} because it is blocked.`);
 
             throw new CoreError(Translate.instant('core.errorsyncblocked', { $a: this.componentTranslate }));
         }
@@ -610,7 +614,7 @@ export class AddonModScormSyncProvider extends CoreCourseActivitySyncBaseProvide
         let lastOnlineWasFinished = false;
 
         // Sync offline logs.
-        await CorePromiseUtils.ignoreErrors(CoreCourseLogHelper.syncActivity(ADDON_MOD_SCORM_COMPONENT, scorm.id, siteId));
+        await CorePromiseUtils.ignoreErrors(CoreCourseLogHelper.syncActivity(ADDON_MOD_SCORM_COMPONENT_LEGACY, scorm.id, siteId));
 
         // Get attempts data. We ignore cache for online attempts, so this call will fail if offline or server down.
         const attemptsData = await AddonModScorm.getAttemptCount(scorm.id, {
@@ -741,8 +745,8 @@ export class AddonModScormSyncProvider extends CoreCourseActivitySyncBaseProvide
         const warnings: string[] = [];
         const newAttemptsSameOrder: number[] = []; // Attempts that will be created as new attempts but keeping the current order.
         const newAttemptsAtEnd: Record<number, number> = {}; // Attempts that'll be created at the end of list (should be max 1).
-        const lastCollision = Math.max.apply(Math, collisions);
-        let lastOffline = Math.max.apply(Math, offlineAttempts);
+        const lastCollision = Math.max(...collisions);
+        let lastOffline = Math.max(...offlineAttempts);
 
         // Get needed data from the last offline attempt.
         const lastOfflineData = await this.getOfflineAttemptData(scormId, lastOffline, cmId, siteId);
@@ -851,7 +855,7 @@ export type AddonModScormAutoSyncEventData = CoreSyncResult & {
     attemptFinished: boolean;
 };
 
-declare module '@singletons/events' {
+declare module '@static/events' {
 
     /**
      * Augment CoreEventsData interface with events specific to this service.

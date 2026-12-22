@@ -22,12 +22,11 @@ import { CoreNetwork } from '@services/network';
 import { CoreSites } from '@services/sites';
 import { CoreWSError } from '@classes/errors/wserror';
 import { makeSingleton } from '@singletons';
-import { CoreEvents } from '@singletons/events';
-import { getPrefetchHandlerInstance } from './handlers/prefetch';
+import { CoreEvents } from '@static/events';
 import { AddonModSurvey } from './survey';
 import { AddonModSurveyAnswersDBRecordFormatted, AddonModSurveyOffline } from './survey-offline';
-import { ADDON_MOD_SURVEY_AUTO_SYNCED, ADDON_MOD_SURVEY_COMPONENT } from '../constants';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { ADDON_MOD_SURVEY_AUTO_SYNCED, ADDON_MOD_SURVEY_COMPONENT_LEGACY, ADDON_MOD_SURVEY_MODNAME } from '../constants';
+import { CorePromiseUtils } from '@static/promise-utils';
 
 /**
  * Service to sync surveys.
@@ -50,14 +49,14 @@ export class AddonModSurveySyncProvider extends CoreCourseActivitySyncBaseProvid
      * @protected
      */
     getSyncId(surveyId: number, userId: number): string {
-        return surveyId + '#' + userId;
+        return `${surveyId}#${userId}`;
     }
 
     /**
      * Try to synchronize all the surveys in a certain site or in all sites.
      *
      * @param siteId Site ID to sync. If not defined, sync all sites.
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
     syncAllSurveys(siteId?: string, force?: boolean): Promise<void> {
@@ -67,7 +66,7 @@ export class AddonModSurveySyncProvider extends CoreCourseActivitySyncBaseProvid
     /**
      * Sync all pending surveys on a site.
      *
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @param siteId Site ID to sync.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
@@ -155,7 +154,7 @@ export class AddonModSurveySyncProvider extends CoreCourseActivitySyncBaseProvid
         };
 
         // Sync offline logs.
-        CorePromiseUtils.ignoreErrors(CoreCourseLogHelper.syncActivity(ADDON_MOD_SURVEY_COMPONENT, surveyId, siteId));
+        CorePromiseUtils.ignoreErrors(CoreCourseLogHelper.syncActivity(ADDON_MOD_SURVEY_COMPONENT_LEGACY, surveyId, siteId));
 
         let answersNumber = 0;
         let data: AddonModSurveyAnswersDBRecordFormatted | undefined;
@@ -203,10 +202,10 @@ export class AddonModSurveySyncProvider extends CoreCourseActivitySyncBaseProvid
                 await AddonModSurvey.invalidateSurveyData(result.courseId, siteId);
 
                 // Data has been sent to server, update survey data.
-                const module = await CoreCourse.getModuleBasicInfoByInstance(surveyId, 'survey', { siteId });
+                const module = await CoreCourse.getModuleBasicInfoByInstance(surveyId, ADDON_MOD_SURVEY_MODNAME, { siteId });
 
                 CorePromiseUtils.ignoreErrors(
-                    this.prefetchAfterUpdate(getPrefetchHandlerInstance(), module, result.courseId, undefined, siteId),
+                    this.prefetchModuleAfterUpdate(module, result.courseId, undefined, siteId),
                 );
             }
         }
@@ -221,7 +220,7 @@ export class AddonModSurveySyncProvider extends CoreCourseActivitySyncBaseProvid
 }
 export const AddonModSurveySync = makeSingleton(AddonModSurveySyncProvider);
 
-declare module '@singletons/events' {
+declare module '@static/events' {
 
     /**
      * Augment CoreEventsData interface with events specific to this service.

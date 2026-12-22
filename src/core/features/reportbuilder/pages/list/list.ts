@@ -19,18 +19,22 @@ import { CoreReportBuilderReportsSource } from '@features/reportbuilder/classes/
 import { CoreReportBuilder, CoreReportBuilderReport, REPORTS_LIST_LIMIT } from '@features/reportbuilder/services/reportbuilder';
 import { CoreAnalytics, CoreAnalyticsEventType } from '@services/analytics';
 import { CoreNavigator } from '@services/navigator';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { Translate } from '@singletons';
-import { CoreTime } from '@singletons/time';
+import { CoreTime } from '@static/time';
 import { BehaviorSubject } from 'rxjs';
 import { CoreAlerts } from '@services/overlays/alerts';
+import { CoreSharedModule } from '@/core/shared.module';
 
 @Component({
     selector: 'core-report-builder-list',
     templateUrl: './list.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
+    imports: [
+        CoreSharedModule,
+    ],
 })
-export class CoreReportBuilderListPage implements AfterViewInit, OnDestroy {
+export default class CoreReportBuilderListPage implements AfterViewInit, OnDestroy {
 
     reports!: CoreListItemsManager<CoreReportBuilderReport, CoreReportBuilderReportsSource>;
 
@@ -75,7 +79,12 @@ export class CoreReportBuilderListPage implements AfterViewInit, OnDestroy {
      * @param reload is reoading or not.
      */
     async fetchReports(reload: boolean): Promise<void> {
-        reload ? await this.reports.reload() : await this.reports.load();
+        if (reload) {
+            await this.reports.reload();
+        } else {
+            await this.reports.load();
+        }
+
         this.updateState({ loadMoreError: false });
 
         this.logView();

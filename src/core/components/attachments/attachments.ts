@@ -17,17 +17,24 @@ import { FileEntry } from '@awesome-cordova-plugins/file/ngx';
 
 import { CoreFileUploader, CoreFileUploaderTypeList } from '@features/fileuploader/services/fileuploader';
 import { CoreSites } from '@services/sites';
-import { CoreText } from '@singletons/text';
+import { CoreText } from '@static/text';
 import { Translate } from '@singletons';
 import { CoreNetwork } from '@services/network';
 import { CoreFileUploaderHelper } from '@features/fileuploader/services/fileuploader-helper';
 import { CoreFileEntry } from '@services/file-helper';
 import { CoreCourses } from '@features/courses/services/courses';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { toBoolean } from '@/core/transforms/boolean';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { CoreToasts } from '@services/overlays/toasts';
 import { CoreWSFile } from '@services/ws';
+import { CoreBaseModule } from '@/core/base.module';
+import { CoreLoadingComponent } from '../loading/loading';
+import { CoreLocalFileComponent } from '../local-file/local-file';
+import { CoreFileComponent } from '../file/file';
+import { CoreMarkRequiredComponent } from '@components/mark-required/mark-required';
+import { CoreFaIconDirective } from '@directives/fa-icon';
+import { CoreUpdateNonReactiveAttributesDirective } from '@directives/update-non-reactive-attributes';
 
 /**
  * Component to render attachments, allow adding more and delete the current ones.
@@ -46,6 +53,15 @@ import { CoreWSFile } from '@services/ws';
     selector: 'core-attachments',
     templateUrl: 'core-attachments.html',
     styleUrl: 'attachments.scss',
+    imports: [
+        CoreBaseModule,
+        CoreFaIconDirective,
+        CoreUpdateNonReactiveAttributesDirective,
+        CoreLoadingComponent,
+        CoreLocalFileComponent,
+        CoreFileComponent,
+        CoreMarkRequiredComponent,
+    ],
 })
 export class CoreAttachmentsComponent implements OnInit {
 
@@ -189,6 +205,7 @@ export class CoreAttachmentsComponent implements OnInit {
      *
      * @param index Index of the file.
      * @param data The data received.
+     * @param data.file The file entry.
      */
     renamed(index: number, data: { file: FileEntry }): void {
         this.files[index] = data.file;

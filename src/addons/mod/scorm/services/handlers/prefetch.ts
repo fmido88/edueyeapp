@@ -21,12 +21,12 @@ import { CoreFilepool } from '@services/filepool';
 import { CorePlatform } from '@services/platform';
 import { CoreFileSizeSum } from '@services/plugin-file-delegate';
 import { CoreSites, CoreSitesReadingStrategy } from '@services/sites';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { CoreWSFile } from '@services/ws';
 import { makeSingleton } from '@singletons';
 import { AddonModScorm, AddonModScormScorm } from '../scorm';
 import { AddonModScormSync } from '../scorm-sync';
-import { ADDON_MOD_SCORM_COMPONENT } from '../../constants';
+import { ADDON_MOD_SCORM_COMPONENT_LEGACY, ADDON_MOD_SCORM_MODNAME } from '../../constants';
 
 /**
  * Handler to prefetch SCORMs.
@@ -35,8 +35,8 @@ import { ADDON_MOD_SCORM_COMPONENT } from '../../constants';
 export class AddonModScormPrefetchHandlerService extends CoreCourseActivityPrefetchHandlerBase {
 
     name = 'AddonModScorm';
-    modName = 'scorm';
-    component = ADDON_MOD_SCORM_COMPONENT;
+    modName = ADDON_MOD_SCORM_MODNAME;
+    component = ADDON_MOD_SCORM_COMPONENT_LEGACY;
     updatesNames = /^configuration$|^.*files$|^tracks$/;
 
     /**

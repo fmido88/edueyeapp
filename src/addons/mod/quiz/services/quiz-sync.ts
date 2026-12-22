@@ -24,14 +24,20 @@ import { CoreQuestionDelegate } from '@features/question/services/question-deleg
 import { CoreNetwork } from '@services/network';
 import { CoreSites, CoreSitesReadingStrategy } from '@services/sites';
 import { CoreSync, CoreSyncResult } from '@services/sync';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { makeSingleton, Translate } from '@singletons';
-import { CoreEvents } from '@singletons/events';
+import { CoreEvents } from '@static/events';
 import { AddonModQuizAttemptDBRecord } from './database/quiz';
-import { AddonModQuizPrefetchHandler } from './handlers/prefetch';
+import { type AddonModQuizPrefetchHandlerService } from './handlers/prefetch';
 import { AddonModQuiz, AddonModQuizAttemptWSData, AddonModQuizQuizWSData } from './quiz';
 import { AddonModQuizOffline, AddonModQuizQuestionsWithAnswers } from './quiz-offline';
-import { ADDON_MOD_QUIZ_AUTO_SYNCED, ADDON_MOD_QUIZ_COMPONENT } from '../constants';
+import {
+    ADDON_MOD_QUIZ_AUTO_SYNCED,
+    ADDON_MOD_QUIZ_COMPONENT,
+    ADDON_MOD_QUIZ_COMPONENT_LEGACY,
+    ADDON_MOD_QUIZ_MODNAME,
+} from '../constants';
+import { AddonModQuizHelper } from './quiz-helper';
 
 /**
  * Service to sync quizzes.
@@ -78,7 +84,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
                 for (const slot in options.onlineQuestions) {
                     promises.push(CoreQuestionDelegate.deleteOfflineData(
                         options.onlineQuestions[slot],
-                        ADDON_MOD_QUIZ_COMPONENT,
+                        ADDON_MOD_QUIZ_COMPONENT_LEGACY,
                         quiz.coursemodule,
                         siteId,
                     ));
@@ -91,7 +97,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
         if (options.updated) {
             try {
                 // Data has been sent. Update prefetched data.
-                const module = await CoreCourse.getModuleBasicInfoByInstance(quiz.id, 'quiz', { siteId });
+                const module = await CoreCourse.getModuleBasicInfoByInstance(quiz.id, ADDON_MOD_QUIZ_MODNAME, { siteId });
 
                 await this.prefetchAfterUpdateQuiz(module, quiz, courseId, siteId);
             } catch {
@@ -107,7 +113,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
             // Attempt wasn't finished at start. Check if it's finished now.
             const attempts = await AddonModQuiz.getUserAttempts(quiz.id, { cmId: quiz.coursemodule, siteId });
 
-            const attempt = attempts.find(attempt => attempt.id == options?.onlineAttempt?.id);
+            const attempt = attempts.find(attempt => attempt.id === options?.onlineAttempt?.id);
 
             attemptFinished = attempt ? AddonModQuiz.isAttemptCompleted(attempt.state) : false;
         }
@@ -133,7 +139,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
     }
 
     /**
-     * Conveniece function to prefetch data after an update.
+     * Convenience function to prefetch data after an update.
      *
      * @param module Module.
      * @param quiz Quiz.
@@ -150,6 +156,11 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
 
         // Get the module updates to check if the data was updated or not.
         const result = await CoreCourseModulePrefetchDelegate.getModuleUpdates(module, courseId, true, siteId);
+        const prefetchHandler =
+            CoreCourseModulePrefetchDelegate.getPrefetchHandlerFor<AddonModQuizPrefetchHandlerService>(module.modname);
+        if (!prefetchHandler) {
+            return;
+        }
 
         if (result?.updates?.length) {
             const regex = /^.*files$/;
@@ -158,12 +169,12 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
             shouldDownload = !result.updates.find((entry) => entry.name.match(regex));
 
             if (shouldDownload) {
-                await AddonModQuizPrefetchHandler.download(module, courseId, undefined, false, false);
+                await prefetchHandler.download(module, courseId, undefined, false, false);
             }
         }
 
         // Prefetch finished or not needed, set the right status.
-        await AddonModQuizPrefetchHandler.setStatusAfterPrefetch(quiz, {
+        await prefetchHandler.setStatusAfterPrefetch(quiz, {
             cmId: module.id,
             readingStrategy: shouldDownload ? CoreSitesReadingStrategy.PREFER_CACHE : undefined,
             siteId,
@@ -174,7 +185,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
      * Try to synchronize all the quizzes in a certain site or in all sites.
      *
      * @param siteId Site ID to sync. If not defined, sync all sites.
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
     syncAllQuizzes(siteId?: string, force?: boolean): Promise<void> {
@@ -184,7 +195,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
     /**
      * Sync all quizzes on a site.
      *
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @param siteId Site ID to sync.
      */
     protected async syncAllQuizzesFunc(force: boolean, siteId: string): Promise<void> {
@@ -266,7 +277,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
 
         // Verify that quiz isn't blocked.
         if (CoreSync.isBlocked(ADDON_MOD_QUIZ_COMPONENT, quiz.id, siteId)) {
-            this.logger.debug('Cannot sync quiz ' + quiz.id + ' because it is blocked.');
+            this.logger.debug(`Cannot sync quiz ${quiz.id} because it is blocked.`);
 
             throw new CoreError(Translate.instant('core.errorsyncblocked', { $a: this.componentTranslate }));
         }
@@ -293,11 +304,11 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
             siteId,
         };
 
-        this.logger.debug('Try to sync quiz ' + quiz.id + ' in site ' + siteId);
+        this.logger.debug(`Try to sync quiz ${quiz.id} in site ${siteId}`);
 
         // Sync offline logs.
         await CorePromiseUtils.ignoreErrors(
-            CoreCourseLogHelper.syncActivity(ADDON_MOD_QUIZ_COMPONENT, quiz.id, siteId),
+            CoreCourseLogHelper.syncActivity(ADDON_MOD_QUIZ_COMPONENT_LEGACY, quiz.id, siteId),
         );
 
         // Get all the offline attempts for the quiz. It should always be 0 or 1 attempt
@@ -318,7 +329,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
         const onlineAttempts = await AddonModQuiz.getUserAttempts(quiz.id, modOptions);
 
         const lastAttemptId = onlineAttempts.length ? onlineAttempts[onlineAttempts.length - 1].id : undefined;
-        const onlineAttempt = onlineAttempts.find((attempt) => attempt.id == offlineAttempt.id);
+        const onlineAttempt = onlineAttempts.find((attempt) => attempt.id === offlineAttempt.id);
 
         if (!onlineAttempt || AddonModQuiz.isAttemptCompleted(onlineAttempt.state)) {
             // Attempt not found or it's finished in online. Discard it.
@@ -351,7 +362,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
         // We're going to need preflightData, get it.
         const info = await AddonModQuiz.getQuizAccessInformation(quiz.id, modOptions);
 
-        const preflightData = await AddonModQuizPrefetchHandler.getPreflightData(
+        const preflightData = await AddonModQuizHelper.getPreflightDataToAttemptOffline(
             quiz,
             info,
             onlineAttempt,
@@ -378,7 +389,7 @@ export class AddonModQuizSyncProvider extends CoreCourseActivitySyncBaseProvider
             await CoreQuestionDelegate.prepareSyncData(
                 onlineQuestion,
                 offlineQuestions[slot].answers,
-                ADDON_MOD_QUIZ_COMPONENT,
+                ADDON_MOD_QUIZ_COMPONENT_LEGACY,
                 quiz.coursemodule,
                 siteId,
             );
@@ -502,7 +513,7 @@ export type AddonModQuizAutoSyncData = {
     warnings: string[];
 };
 
-declare module '@singletons/events' {
+declare module '@static/events' {
 
     /**
      * Augment CoreEventsData interface with events specific to this service.

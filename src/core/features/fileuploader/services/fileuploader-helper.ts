@@ -21,11 +21,11 @@ import { MediaFile } from '@awesome-cordova-plugins/media-capture/ngx';
 
 import { CoreNetwork } from '@services/network';
 import { CoreFile, CoreFileProvider, CoreFileProgressEvent } from '@services/file';
-import { CoreMimetypeUtils } from '@services/utils/mimetype';
-import { CoreText } from '@singletons/text';
-import { CoreArray } from '@singletons/array';
+import { CoreMimetype } from '@static/mimetype';
+import { CoreText } from '@static/text';
+import { CoreArray } from '@static/array';
 import { makeSingleton, Translate, Camera, ActionSheetController } from '@singletons';
-import { CoreLogger } from '@singletons/logger';
+import { CoreLogger } from '@static/logger';
 import { CoreCanceledError } from '@classes/errors/cancelederror';
 import { CoreError } from '@classes/errors/error';
 import {
@@ -39,13 +39,13 @@ import { CAPTURE_ERROR_NO_MEDIA_FILES, CoreCaptureError } from '@classes/errors/
 import { CoreIonLoadingElement } from '@classes/ion-loading';
 import { CoreWSUploadFileResult } from '@services/ws';
 import { CoreSites } from '@services/sites';
-import { CorePath } from '@singletons/path';
+import { CorePath } from '@static/path';
 import { CorePromisedValue } from '@classes/promised-value';
 import { CorePlatform } from '@services/platform';
 import { Chooser } from '@features/native/plugins';
 import { CoreToasts } from '@services/overlays/toasts';
 import { CoreLoadings } from '@services/overlays/loadings';
-import { CoreFileUtils } from '@singletons/file-utils';
+import { CoreFileUtils } from '@static/file-utils';
 import { CoreAlerts } from '@services/overlays/alerts';
 
 /**
@@ -68,6 +68,7 @@ export class CoreFileUploaderHelperProvider {
      * @param maxSize Max size of the upload. -1 for no max size.
      * @param upload True if the file should be uploaded, false to return the picked file.
      * @param allowOffline True to allow uploading in offline.
+     * @param mimetypes List of supported mimetypes. If undefined, all mimetypes supported.
      * @returns Promise resolved when done.
      */
     async chooseAndUploadFile(
@@ -140,7 +141,7 @@ export class CoreFileUploaderHelperProvider {
 
         if (size < 0) {
             return CoreAlerts.confirm(Translate.instant('core.fileuploader.confirmuploadunknownsize'));
-        } else if (size >= wifiThreshold || (CoreNetwork.isNetworkAccessLimited() && size >= limitedThreshold)) {
+        } else if (size >= wifiThreshold || (CoreNetwork.isCellular() && size >= limitedThreshold)) {
             const readableSize = CoreText.bytesToSize(size, 2);
 
             return CoreAlerts.confirm(Translate.instant('core.fileuploader.confirmuploadfile', { size: readableSize }));
@@ -157,7 +158,10 @@ export class CoreFileUploaderHelperProvider {
      * @param name Name to use when uploading the file. If not defined, use the file's name.
      * @returns Promise resolved when the file is uploaded.
      */
-    async copyAndUploadFile(file: IFile | File, upload?: boolean, name?: string): Promise<CoreWSUploadFileResult | FileEntry> {
+    async copyAndUploadFile(file: IFile | File, upload: true, name?: string): Promise<CoreWSUploadFileResult>;
+    async copyAndUploadFile(file: IFile | File, upload: false, name?: string): Promise<FileEntry>;
+    async copyAndUploadFile(file: IFile | File, upload?: boolean, name?: string): Promise<CoreWSUploadFileResult | FileEntry>;
+    async copyAndUploadFile(file: IFile | File, upload = false, name?: string): Promise<CoreWSUploadFileResult | FileEntry> {
         name = name || file.name;
 
         const modal = await CoreLoadings.show('core.fileuploader.readingfile', true);
@@ -198,7 +202,8 @@ export class CoreFileUploaderHelperProvider {
      * @param path Path of the file.
      * @param shouldDelete True if original file should be deleted (move), false otherwise (copy).
      * @param maxSize Max size of the file. If not defined or -1, no max size.
-     * @param defaultExt Defaut extension to use if the file doesn't have any.
+     * @param defaultExt Default extension to use if the file doesn't have any.
+     * @param options Options to get the file name. If not defined, it will be obtained from the file path.
      * @returns Promise resolved with the copied file.
      */
     protected async copyToTmpFolder(
@@ -288,14 +293,14 @@ export class CoreFileUploaderHelperProvider {
             return;
         }
 
-        let extension = CoreMimetypeUtils.getFileExtension(nameAndDir.name);
+        let extension = CoreMimetype.getFileExtension(nameAndDir.name);
 
         if (!extension) {
             // The URI doesn't have an extension, add it now.
-            extension = CoreMimetypeUtils.getExtension(result.mediaType);
+            extension = CoreMimetype.getExtension(result.mediaType);
 
             if (extension) {
-                nameAndDir.name += '.' + extension;
+                nameAndDir.name += `.${extension}`;
             }
         }
 
@@ -395,7 +400,7 @@ export class CoreFileUploaderHelperProvider {
                             try {
                                 // The handler provided a path. First treat it like it's a relative path.
                                 fileEntry = await CoreFile.getFile(data.path);
-                            } catch (error) {
+                            } catch {
                                 // File not found, it's probably an absolute path.
                                 fileEntry = await CoreFile.getExternalFile(data.path);
                             }
@@ -422,7 +427,7 @@ export class CoreFileUploaderHelperProvider {
         });
 
         this.actionSheet = await ActionSheetController.create({
-            header: title ? title : Translate.instant('core.fileuploader.' + (upload ? 'uploadafile' : 'selectafile')),
+            header: title ? title : Translate.instant(`core.fileuploader.${upload ? 'uploadafile' : 'selectafile'}`),
             buttons: buttons,
         });
         await this.actionSheet.present();
@@ -511,11 +516,11 @@ export class CoreFileUploaderHelperProvider {
      */
     protected treatImageError(error: number | string | CoreError | CoreCaptureError, defaultMessage: string): CoreError {
         // Cancelled or error.
-        if (!error || typeof error == 'number') {
+        if (!error || typeof error === 'number') {
             return new CoreError(defaultMessage);
         }
 
-        if (typeof error == 'string') {
+        if (typeof error === 'string') {
             if (error.toLowerCase().indexOf('no image selected') > -1) {
                 // User cancelled.
                 return new CoreCanceledError();
@@ -545,7 +550,7 @@ export class CoreFileUploaderHelperProvider {
         upload?: boolean,
         mimetypes?: string[],
     ): Promise<CoreWSUploadFileResult | FileEntry> {
-        this.logger.debug('Trying to record a ' + (isAudio ? 'audio' : 'video') + ' file');
+        this.logger.debug(`Trying to record a ${isAudio ? 'audio' : 'video'  } file`);
 
         let media: MediaFile | CoreFileUploaderAudioRecording;
 
@@ -570,7 +575,7 @@ export class CoreFileUploaderHelperProvider {
 
         // Make sure the path has the protocol. In iOS it doesn't.
         if (CorePlatform.isMobile() && path.indexOf('file://') == -1) {
-            path = 'file://' + path;
+            path = `file://${path}`;
         }
 
         const options = CoreFileUploader.getMediaUploadOptions(media);
@@ -698,8 +703,32 @@ export class CoreFileUploaderHelperProvider {
     async uploadFileEntry(
         fileEntry: FileEntry,
         deleteAfter: boolean,
-        maxSize?: number,
+        maxSize: number | undefined,
+        upload: true,
+        allowOffline?: boolean,
+        name?: string,
+    ): Promise<CoreWSUploadFileResult>;
+    async uploadFileEntry(
+        fileEntry: FileEntry,
+        deleteAfter: boolean,
+        maxSize: number | undefined,
+        upload: false,
+        allowOffline?: boolean,
+        name?: string,
+    ): Promise<FileEntry>;
+    async uploadFileEntry(
+        fileEntry: FileEntry,
+        deleteAfter: boolean,
+        maxSize: number | undefined,
         upload?: boolean,
+        allowOffline?: boolean,
+        name?: string,
+    ): Promise<CoreWSUploadFileResult | FileEntry>;
+    async uploadFileEntry(
+        fileEntry: FileEntry,
+        deleteAfter: boolean,
+        maxSize: number | undefined = undefined,
+        upload = false,
         allowOffline?: boolean,
         name?: string,
     ): Promise<CoreWSUploadFileResult | FileEntry> {
@@ -727,7 +756,28 @@ export class CoreFileUploaderHelperProvider {
      */
     async uploadFileObject(
         file: IFile | File,
-        maxSize?: number,
+        maxSize: undefined | number,
+        upload: true,
+        allowOffline?: boolean,
+        name?: string,
+    ): Promise<CoreWSUploadFileResult>;
+    async uploadFileObject(
+        file: IFile | File,
+        maxSize: undefined | number,
+        upload: false,
+        allowOffline?: boolean,
+        name?: string,
+    ): Promise<FileEntry>;
+    async uploadFileObject(
+        file: IFile | File,
+        maxSize: undefined | number,
+        upload?: boolean,
+        allowOffline?: boolean,
+        name?: string,
+    ): Promise<CoreWSUploadFileResult | FileEntry>;
+    async uploadFileObject(
+        file: IFile | File,
+        maxSize: undefined | number = undefined,
         upload?: boolean,
         allowOffline?: boolean,
         name?: string,
@@ -740,7 +790,7 @@ export class CoreFileUploaderHelperProvider {
             }
         }
 
-        if (maxSize !== undefined && maxSize != -1 && file.size > maxSize) {
+        if (maxSize !== undefined && maxSize !== -1 && file.size > maxSize) {
             throw this.createMaxBytesError(maxSize, file.name);
         }
 
@@ -777,7 +827,7 @@ export class CoreFileUploaderHelperProvider {
                     header: Translate.instant('core.error'),
                     okText: Translate.instant('core.retry'),
                 });
-            } catch (error) {
+            } catch {
                 // User cancelled. Delete the file if needed.
                 if (options.deleteAfterUpload) {
                     CoreFile.removeExternalFile(path);

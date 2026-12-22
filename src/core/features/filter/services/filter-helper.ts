@@ -29,13 +29,13 @@ import {
 import { CoreCourse, sectionContentIsModule } from '@features/course/services/course';
 import { CoreCourses } from '@features/courses/services/courses';
 import { makeSingleton } from '@singletons';
-import { CoreEvents, CoreEventSiteData } from '@singletons/events';
-import { CoreLogger } from '@singletons/logger';
+import { CoreEvents, CoreEventSiteData } from '@static/events';
+import { CoreLogger } from '@static/logger';
 import { CoreSite } from '@classes/sites/site';
 import { CoreCourseHelper } from '@features/course/services/course-helper';
 import { firstValueFrom } from 'rxjs';
 import { ContextLevel, CoreCacheUpdateFrequency } from '@/core/constants';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 
 /**
  * Helper service to provide filter functionalities.
@@ -233,7 +233,7 @@ export class CoreFilterHelperProvider {
                 options.filter = true;
 
                 // We cannot check which filters are available, apply them all.
-                return await CoreFilterDelegate.getEnabledFilters(contextLevel, instanceId);
+                return CoreFilterDelegate.getEnabledFilters(contextLevel, instanceId);
             }
 
             const filters = await this.getFiltersInContextUsingAllStates(contextLevel, instanceId, options, site);
@@ -248,7 +248,7 @@ export class CoreFilterHelperProvider {
 
             if (
                 contextLevel === ContextLevel.SYSTEM ||
-                (contextLevel === ContextLevel.COURSE && instanceId == site.getSiteHomeId())
+                (contextLevel === ContextLevel.COURSE && instanceId === site.getSiteHomeId())
             ) {
                 // No need to check the site filters because we're requesting the same context, so we'd do the same twice.
             } else {
@@ -393,13 +393,13 @@ export class CoreFilterHelperProvider {
         instanceId: number,
         options?: CoreFilterFormatTextOptions,
         siteId?: string,
-    ): Promise<{text: string; filters: CoreFilterFilter[]}> {
+    ): Promise<{ text: string; filters: CoreFilterFilter[] }> {
 
         const filters = await this.getFilters(contextLevel, instanceId, options, siteId);
 
         text = await CoreFilter.formatText(text, options, filters, siteId);
 
-        return { text, filters: filters };
+        return { text, filters };
     }
 
     /**

@@ -12,7 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Component, OnInit, OnDestroy, ViewChild, ChangeDetectorRef, ViewChildren, QueryList, ElementRef } from '@angular/core';
+import {
+    Component,
+    OnInit,
+    OnDestroy,
+    ChangeDetectorRef,
+    ElementRef,
+    inject,
+    viewChild,
+    viewChildren,
+} from '@angular/core';
 import { IonContent } from '@ionic/angular';
 import { Subscription } from 'rxjs';
 
@@ -26,9 +35,9 @@ import { CoreQuestionBehaviourButton, CoreQuestionHelper } from '@features/quest
 import { CoreNavigator } from '@services/navigator';
 import { CoreSites, CoreSitesReadingStrategy } from '@services/sites';
 import { CoreSync } from '@services/sync';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { ModalController, Translate } from '@singletons';
-import { CoreEvents } from '@singletons/events';
+import { CoreEvents } from '@static/events';
 import { AddonModQuizAutoSave } from '../../classes/auto-save';
 import {
     AddonModQuizNavigationModalReturn,
@@ -44,17 +53,24 @@ import {
 import { AddonModQuizHelper } from '../../services/quiz-helper';
 import { AddonModQuizSync } from '../../services/quiz-sync';
 import { CanLeave } from '@guards/can-leave';
-import { CoreForms } from '@singletons/form';
-import { CoreDom } from '@singletons/dom';
-import { CoreTime } from '@singletons/time';
-import { CoreDirectivesRegistry } from '@singletons/directives-registry';
+import { CoreForms } from '@static/form';
+import { CoreDom } from '@static/dom';
+import { CoreTime } from '@static/time';
+import { CoreDirectivesRegistry } from '@static/directives-registry';
 import { CoreWSError } from '@classes/errors/wserror';
 import { CoreAnalytics, CoreAnalyticsEventType } from '@services/analytics';
-import { ADDON_MOD_QUIZ_ATTEMPT_FINISHED_EVENT, AddonModQuizAttemptStates, ADDON_MOD_QUIZ_COMPONENT } from '../../constants';
-import { CoreWait } from '@singletons/wait';
+import {
+    ADDON_MOD_QUIZ_ATTEMPT_FINISHED_EVENT,
+    AddonModQuizAttemptStates,
+    ADDON_MOD_QUIZ_COMPONENT_LEGACY,
+    ADDON_MOD_QUIZ_COMPONENT,
+} from '../../constants';
+import { CoreWait } from '@static/wait';
 import { CoreModals } from '@services/overlays/modals';
 import { CoreLoadings } from '@services/overlays/loadings';
 import { CoreAlerts } from '@services/overlays/alerts';
+import { AddonModQuizQuestionCardComponent } from '../../components/question-card/question-card';
+import { CoreSharedModule } from '@/core/shared.module';
 
 /**
  * Page that allows attempting a quiz.
@@ -63,17 +79,22 @@ import { CoreAlerts } from '@services/overlays/alerts';
     selector: 'page-addon-mod-quiz-player',
     templateUrl: 'player.html',
     styleUrl: 'player.scss',
+    imports: [
+        CoreSharedModule,
+        AddonModQuizQuestionCardComponent,
+        CoreQuestionComponent,
+    ],
 })
-export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
+export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
 
-    @ViewChild(IonContent) content?: IonContent;
-    @ViewChildren(CoreQuestionComponent) questionComponents?: QueryList<CoreQuestionComponent>;
-    @ViewChild('quizForm') formElement?: ElementRef;
+    readonly content = viewChild.required(IonContent);
+    readonly questionComponents = viewChildren(CoreQuestionComponent);
+    readonly formElement = viewChild<ElementRef>('quizForm');
 
     quiz?: AddonModQuizQuizWSData; // The quiz the attempt belongs to.
     attempt?: QuizAttempt; // The attempt being attempted.
     moduleUrl?: string; // URL to the module in the site.
-    component = ADDON_MOD_QUIZ_COMPONENT; // Component to link the files to.
+    component = ADDON_MOD_QUIZ_COMPONENT_LEGACY; // Component to link the files to.
     loaded = false; // Whether data has been loaded.
     quizAborted = false; // Whether the quiz was aborted due to an error.
     offline = false; // Whether the quiz is being attempted in offline mode.
@@ -106,12 +127,8 @@ export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
     protected autoSaveErrorSubscription?: Subscription; // To be notified when an error happens in auto-save.
     protected forceLeave = false; // If true, don't perform any check when leaving the view.
     protected reloadNavigation = false; // Whether navigation needs to be reloaded because some data was sent to server.
-
-    constructor(
-        protected changeDetector: ChangeDetectorRef,
-        protected elementRef: ElementRef,
-    ) {
-    }
+    protected changeDetector = inject(ChangeDetectorRef);
+    protected element: HTMLElement = inject(ElementRef).nativeElement;
 
     /**
      * @inheritdoc
@@ -174,13 +191,13 @@ export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
             await this.processAttempt(false, false);
 
             modal.dismissWithStatus('core.sent', true);
-        } catch (error) {
+        } catch {
             // Save attempt failed. Show confirmation.
             modal.dismiss();
 
             await CoreAlerts.confirm(Translate.instant('addon.mod_quiz.confirmleavequizonerror'));
 
-            CoreForms.triggerFormCancelledEvent(this.formElement, CoreSites.getCurrentSiteId());
+            CoreForms.triggerFormCancelledEvent(this.formElement(), CoreSites.getCurrentSiteId());
         }
 
         return true;
@@ -233,11 +250,12 @@ export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
             this.reloadNavigation = true; // Data sent to server, navigation should be reloaded.
 
             // Reload the current page.
-            const scrollElement = await this.content?.getScrollElement();
+            const content = this.content();
+            const scrollElement = await content?.getScrollElement();
             const scrollTop = scrollElement?.scrollTop || -1;
 
             this.loaded = false;
-            this.content?.scrollToTop(); // Scroll top so the spinner is seen.
+            content?.scrollToTop(); // Scroll top so the spinner is seen.
 
             try {
                 await this.loadPage(this.attempt.currentpage ?? 0);
@@ -246,7 +264,7 @@ export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
                 if (scrollTop != -1) {
                     // Wait for content to be rendered.
                     setTimeout(() => {
-                        this.content?.scrollToPoint(0, scrollTop);
+                        this.content().scrollToPoint(0, scrollTop);
                     }, 50);
                 }
             }
@@ -290,7 +308,7 @@ export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
             return;
         }
 
-        this.content?.scrollToTop();
+        this.content().scrollToTop();
 
         // First try to save the attempt data. We only save it if we're not seeing the summary.
         if (!this.showSummary) {
@@ -390,7 +408,7 @@ export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
 
         this.lastAttempt.finishedOffline = await AddonModQuiz.isAttemptFinishedOffline(this.lastAttempt.id);
 
-        this.newAttempt = AddonModQuiz.isAttemptCompleted(this.lastAttempt.state);
+        this.newAttempt = AddonModQuiz.canStartAttemptBasedOnLastState(this.lastAttempt.state);
     }
 
     /**
@@ -506,7 +524,7 @@ export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
         });
 
         // Notify the new sequence checks to the components.
-        this.questionComponents?.forEach((component) => {
+        this.questionComponents()?.forEach((component) => {
             component.updateSequenceCheck(newSequenceChecks);
         });
     }
@@ -812,8 +830,9 @@ export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
         this.autoSave.cancelAutoSave();
         this.autoSave.hideAutoSaveError();
 
-        if (this.formElement) {
-            CoreForms.triggerFormSubmittedEvent(this.formElement, !this.offline, CoreSites.getCurrentSiteId());
+        const formElement = this.formElement();
+        if (formElement) {
+            CoreForms.triggerFormSubmittedEvent(formElement, !this.offline, CoreSites.getCurrentSiteId());
         }
 
         await CoreQuestionHelper.clearTmpData(this.questions, this.component, this.quiz.coursemodule);
@@ -826,10 +845,10 @@ export class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLeave {
      */
     protected async scrollToQuestion(slot: number): Promise<void> {
         await CoreWait.nextTick();
-        await CoreDirectivesRegistry.waitDirectivesReady(this.elementRef.nativeElement, 'core-question');
+        await CoreDirectivesRegistry.waitDirectivesReady(this.element, 'core-question');
         await CoreDom.scrollToElement(
-            this.elementRef.nativeElement,
-            '#addon-mod_quiz-question-' + slot,
+            this.element,
+            `#addon-mod_quiz-question-${slot}`,
         );
     }
 

@@ -15,9 +15,9 @@
 import { Injectable } from '@angular/core';
 import { CoreSyncBaseProvider, CoreSyncBlockedError } from '@classes/base-sync';
 import { CoreNetwork } from '@services/network';
-import { CoreEvents } from '@singletons/events';
+import { CoreEvents } from '@static/events';
 import { CoreSites } from '@services/sites';
-import { CoreUtils } from '@singletons/utils';
+import { CoreUtils } from '@static/utils';
 import {
     AddonCalendar,
     AddonCalendarEvent,
@@ -28,15 +28,16 @@ import { AddonCalendarHelper } from './calendar-helper';
 import { makeSingleton, Translate } from '@singletons';
 import { CoreSync, CoreSyncResult } from '@services/sync';
 import { CoreNetworkError } from '@classes/errors/network-error';
-import moment from 'moment-timezone';
+import { Dayjs } from '@/core/utils/dayjs';
 import {
     ADDON_CALENDAR_AUTO_SYNCED,
     ADDON_CALENDAR_COMPONENT,
     ADDON_CALENDAR_MANUAL_SYNCED,
     ADDON_CALENDAR_SYNC_ID,
 } from '../constants';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { CoreWSError } from '@classes/errors/wserror';
+import { DEFAULT_TEXT_FORMAT } from '@static/text';
 
 /**
  * Service to sync calendar.
@@ -54,7 +55,7 @@ export class AddonCalendarSyncProvider extends CoreSyncBaseProvider<AddonCalenda
      * Try to synchronize all events in a certain site or in all sites.
      *
      * @param siteId Site ID to sync. If not defined, sync all sites.
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
     async syncAllEvents(siteId?: string, force = false): Promise<void> {
@@ -64,7 +65,7 @@ export class AddonCalendarSyncProvider extends CoreSyncBaseProvider<AddonCalenda
     /**
      * Sync all events on a site.
      *
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @param siteId Site ID to sync.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
@@ -110,7 +111,7 @@ export class AddonCalendarSyncProvider extends CoreSyncBaseProvider<AddonCalenda
             return currentSyncPromise;
         }
 
-        this.logger.debug('Try to sync calendar events for site ' + siteId);
+        this.logger.debug(`Try to sync calendar events for site ${siteId}`);
 
         // Get offline events.
         const syncPromise = this.performSyncEvents(siteId);
@@ -151,6 +152,7 @@ export class AddonCalendarSyncProvider extends CoreSyncBaseProvider<AddonCalenda
                 // Data has been sent to server. Now invalidate the WS calls.
                 const promises = [
                     AddonCalendar.invalidateEventsList(siteId),
+                    AddonCalendar.invalidateAllDayEvents(siteId),
                     AddonCalendarHelper.refreshAfterChangeEvents(result.toinvalidate, siteId),
                 ];
 
@@ -177,7 +179,7 @@ export class AddonCalendarSyncProvider extends CoreSyncBaseProvider<AddonCalenda
 
         // Verify that event isn't blocked.
         if (CoreSync.isBlocked(ADDON_CALENDAR_COMPONENT, eventId, siteId)) {
-            this.logger.debug('Cannot sync event ' + eventId + ' because it is blocked.');
+            this.logger.debug(`Cannot sync event ${eventId} because it is blocked.`);
 
             throw new CoreSyncBlockedError(Translate.instant(
                 'core.errorsyncblocked',
@@ -255,7 +257,7 @@ export class AddonCalendarSyncProvider extends CoreSyncBaseProvider<AddonCalenda
             {
                 description: {
                     text: event.description || '',
-                    format: 1,
+                    format: DEFAULT_TEXT_FORMAT,
                     itemid: 0, // Files not supported yet.
                 },
             },
@@ -309,7 +311,7 @@ export type AddonCalendarSyncEvents = CoreSyncResult & {
     deleted: number[];
     toinvalidate: AddonCalendarSyncInvalidateEvent[];
     source?: string; // Added on pages.
-    moment?: moment.Moment; // Added on day page.
+    dayJS?: Dayjs; // Added on day page.
 };
 
 export type AddonCalendarSyncInvalidateEvent = {
@@ -319,7 +321,7 @@ export type AddonCalendarSyncInvalidateEvent = {
     repeated: number;
 };
 
-declare module '@singletons/events' {
+declare module '@static/events' {
 
     /**
      * Augment CoreEventsData interface with events specific to this service.

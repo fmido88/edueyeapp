@@ -15,7 +15,7 @@
 import { Component, Input, OnInit } from '@angular/core';
 import { CoreSites } from '@services/sites';
 import { PopoverController } from '@singletons';
-import { CoreEvents } from '@singletons/events';
+import { CoreEvents } from '@static/events';
 import { AddonModForum, AddonModForumDiscussion } from '../../services/forum';
 import { ADDON_MOD_FORUM_CHANGE_DISCUSSION_EVENT } from '../../constants';
 import { CoreToasts } from '@services/overlays/toasts';
@@ -29,7 +29,6 @@ import { CoreAlerts } from '@services/overlays/alerts';
 @Component({
     selector: 'addon-forum-discussion-options-menu',
     templateUrl: 'discussion-options-menu.html',
-    standalone: true,
     imports: [
         CoreSharedModule,
     ],
@@ -57,7 +56,7 @@ export class AddonModForumDiscussionOptionsMenuComponent implements OnInit {
             const response = await AddonModForum.canAddDiscussionToAll(this.forumId, { cmId: this.cmId });
 
             this.canPin = !!response.canpindiscussions;
-        } catch (error) {
+        } catch {
             this.canPin = false;
         }
     }

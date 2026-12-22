@@ -12,28 +12,34 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { AfterViewInit, Component, OnDestroy, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, OnDestroy, viewChild } from '@angular/core';
 import { Subscription } from 'rxjs';
-import { CoreUtils } from '@singletons/utils';
-import { CoreEventObserver, CoreEvents } from '@singletons/events';
+import { CoreUtils } from '@static/utils';
+import { CoreEventObserver, CoreEvents } from '@static/events';
 import {
-    AddonNotifications, AddonNotificationsNotificationMessageFormatted, AddonNotificationsProvider,
+    AddonNotifications, AddonNotificationsNotificationMessageFormatted,
 } from '../../services/notifications';
 import { CoreNavigator } from '@services/navigator';
 import { CoreSplitViewComponent } from '@components/split-view/split-view';
 import { CoreRoutedItemsManagerSourcesTracker } from '@classes/items-management/routed-items-manager-sources-tracker';
 import { CorePushNotificationsDelegate } from '@features/pushnotifications/services/push-delegate';
 import { CoreSites } from '@services/sites';
-import { CoreTimeUtils } from '@services/utils/time';
+import { CoreTime } from '@static/time';
 import { AddonNotificationsNotificationsSource } from '@addons/notifications/classes/notifications-source';
 import { CoreListItemsManager } from '@classes/items-management/list-items-manager';
 import { AddonLegacyNotificationsNotificationsSource } from '@addons/notifications/classes/legacy-notifications-source';
 import { CoreLocalNotifications } from '@services/local-notifications';
 import { CoreConfig } from '@services/config';
-import { CoreConstants } from '@/core/constants';
 import { CorePlatform } from '@services/platform';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { CoreAlerts } from '@services/overlays/alerts';
+import { CoreSharedModule } from '@/core/shared.module';
+import { CoreMainMenuUserButtonComponent } from '@features/mainmenu/components/user-menu-button/user-menu-button';
+import {
+    ADDONS_NOTIFICATIONS_READ_CHANGED_EVENT,
+    ADDONS_NOTIFICATIONS_READ_CRON_EVENT,
+} from '@addons/notifications/constants';
+import { CoreConfigSettingKey } from '@/core/constants';
 
 /**
  * Page that displays the list of notifications.
@@ -42,10 +48,14 @@ import { CoreAlerts } from '@services/overlays/alerts';
     selector: 'page-addon-notifications-list',
     templateUrl: 'list.html',
     styleUrls: ['list.scss', '../../notifications.scss'],
+    imports: [
+        CoreSharedModule,
+        CoreMainMenuUserButtonComponent,
+    ],
 })
-export class AddonNotificationsListPage implements AfterViewInit, OnDestroy {
+export default class AddonNotificationsListPage implements AfterViewInit, OnDestroy {
 
-    @ViewChild(CoreSplitViewComponent) splitView!: CoreSplitViewComponent;
+    readonly splitView = viewChild.required(CoreSplitViewComponent);
     notifications!: CoreListItemsManager<AddonNotificationsNotificationMessageFormatted, AddonNotificationsNotificationsSource>;
     fetchMoreNotificationsFailed = false;
     canMarkAllNotificationsAsRead = false;
@@ -89,9 +99,9 @@ export class AddonNotificationsListPage implements AfterViewInit, OnDestroy {
     async ngAfterViewInit(): Promise<void> {
         await this.fetchInitialNotifications();
 
-        this.notifications.start(this.splitView);
+        this.notifications.start(this.splitView());
 
-        this.cronObserver = CoreEvents.on(AddonNotificationsProvider.READ_CRON_EVENT, () => {
+        this.cronObserver = CoreEvents.on(ADDONS_NOTIFICATIONS_READ_CRON_EVENT, () => {
             if (!this.isCurrentView) {
                 return;
             }
@@ -114,7 +124,7 @@ export class AddonNotificationsListPage implements AfterViewInit, OnDestroy {
             this.refreshNotifications();
         });
 
-        this.readObserver = CoreEvents.on(AddonNotificationsProvider.READ_CHANGED_EVENT, (data) => {
+        this.readObserver = CoreEvents.on(ADDONS_NOTIFICATIONS_READ_CHANGED_EVENT, (data) => {
             if (!data.id) {
                 return;
             }
@@ -136,7 +146,7 @@ export class AddonNotificationsListPage implements AfterViewInit, OnDestroy {
      * Check if the app has permission to display notifications.
      */
     protected async checkPermission(): Promise<void> {
-        this.permissionWarningHidden = !!(await CoreConfig.get(CoreConstants.DONT_SHOW_NOTIFICATIONS_PERMISSION_WARNING, 0));
+        this.permissionWarningHidden = !!(await CoreConfig.get(CoreConfigSettingKey.DONT_SHOW_NOTIFICATIONS_PERMISSION_WARNING, 0));
         this.hasNotificationsPermission = await CoreLocalNotifications.hasNotificationsPermission();
     }
 
@@ -146,9 +156,11 @@ export class AddonNotificationsListPage implements AfterViewInit, OnDestroy {
      * @param reload Whether to reload the list or load the next page.
      */
     protected async fetchNotifications(reload: boolean): Promise<void> {
-        reload
-            ? await this.notifications.reload()
-            : await this.notifications.load();
+        if (reload) {
+            await this.notifications.reload();
+        } else {
+            await this.notifications.load();
+        }
 
         this.fetchMoreNotificationsFailed = false;
         this.loadMarkAllAsReadButton();
@@ -194,8 +206,8 @@ export class AddonNotificationsListPage implements AfterViewInit, OnDestroy {
 
         await CorePromiseUtils.ignoreErrors(AddonNotifications.markAllNotificationsAsRead());
 
-        CoreEvents.trigger(AddonNotificationsProvider.READ_CHANGED_EVENT, {
-            time: CoreTimeUtils.timestamp(),
+        CoreEvents.trigger(ADDONS_NOTIFICATIONS_READ_CHANGED_EVENT, {
+            time: CoreTime.timestamp(),
         }, CoreSites.getCurrentSiteId());
 
         await this.refreshNotifications();
@@ -242,7 +254,7 @@ export class AddonNotificationsListPage implements AfterViewInit, OnDestroy {
      * Hide permission warning.
      */
     hidePermissionWarning(): void {
-        CoreConfig.set(CoreConstants.DONT_SHOW_NOTIFICATIONS_PERMISSION_WARNING, 1);
+        CoreConfig.set(CoreConfigSettingKey.DONT_SHOW_NOTIFICATIONS_PERMISSION_WARNING, 1);
         this.permissionWarningHidden = true;
     }
 

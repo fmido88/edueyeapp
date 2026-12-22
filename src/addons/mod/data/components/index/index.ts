@@ -13,21 +13,19 @@
 // limitations under the License.
 
 import { ContextLevel } from '@/core/constants';
-import { Component, OnDestroy, OnInit, Optional, Type } from '@angular/core';
+import { Component, OnDestroy, OnInit, Type } from '@angular/core';
 import { Params } from '@angular/router';
-import { CoreCommentsProvider } from '@features/comments/services/comments';
+import { CORE_COMMENTS_REFRESH_EVENT } from '@features/comments/constants';
 import { CoreCourseModuleMainActivityComponent } from '@features/course/classes/main-activity-component';
-import { CoreCourseContentsPage } from '@features/course/pages/contents/contents';
 import { CoreRatingProvider } from '@features/rating/services/rating';
 import { CoreRatingSyncProvider } from '@features/rating/services/rating-sync';
-import { IonContent } from '@ionic/angular';
 import { CoreGroupInfo, CoreGroups } from '@services/groups';
 import { CoreNavigator } from '@services/navigator';
 import { CoreSites } from '@services/sites';
-import { CoreDomUtils } from '@services/utils/dom';
-import { CoreTimeUtils } from '@services/utils/time';
-import { CoreArray } from '@singletons/array';
-import { CoreEventObserver, CoreEvents } from '@singletons/events';
+import { CoreDom } from '@static/dom';
+import { CoreTime } from '@static/time';
+import { CoreArray } from '@static/array';
+import { CoreEventObserver, CoreEvents } from '@static/events';
 import {
     AddonModData,
     AddonModDataEntry,
@@ -39,12 +37,11 @@ import {
 import { AddonModDataHelper, AddonModDatDisplayFieldsOptions } from '../../services/data-helper';
 import { AddonModDataAutoSyncData, AddonModDataSyncResult } from '../../services/data-sync';
 import { AddonModDataPrefetchHandler } from '../../services/handlers/prefetch-lazy';
-import { AddonModDataComponentsCompileModule } from '../components-compile.module';
-import { CoreUrl } from '@singletons/url';
-import { CoreTime } from '@singletons/time';
+
+import { CoreUrl } from '@static/url';
 import {
     ADDON_MOD_DATA_AUTO_SYNCED,
-    ADDON_MOD_DATA_COMPONENT,
+    ADDON_MOD_DATA_COMPONENT_LEGACY,
     ADDON_MOD_DATA_ENTRIES_PER_PAGE,
     ADDON_MOD_DATA_ENTRY_CHANGED,
     ADDON_MOD_DATA_PAGE_NAME,
@@ -52,10 +49,14 @@ import {
     AddonModDataTemplateMode,
 } from '../../constants';
 import { CoreModals } from '@services/overlays/modals';
-import { CorePromiseUtils } from '@singletons/promise-utils';
-import { CoreObject } from '@singletons/object';
+import { CorePromiseUtils } from '@static/promise-utils';
+import { CoreObject } from '@static/object';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { Translate } from '@singletons';
+import { CoreCompileHtmlComponent } from '@features/compile/components/compile-html/compile-html';
+import { CoreCourseModuleNavigationComponent } from '@features/course/components/module-navigation/module-navigation';
+import { CoreCourseModuleInfoComponent } from '@features/course/components/module-info/module-info';
+import { CoreSharedModule } from '@/core/shared.module';
 
 const contentToken = '<!-- CORE-DATABASE-CONTENT-GOES-HERE -->';
 
@@ -66,10 +67,16 @@ const contentToken = '<!-- CORE-DATABASE-CONTENT-GOES-HERE -->';
     selector: 'addon-mod-data-index',
     templateUrl: 'addon-mod-data-index.html',
     styleUrl: '../../data.scss',
+    imports: [
+        CoreSharedModule,
+        CoreCourseModuleInfoComponent,
+        CoreCourseModuleNavigationComponent,
+        CoreCompileHtmlComponent,
+    ],
 })
 export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComponent implements OnInit, OnDestroy {
 
-    component = ADDON_MOD_DATA_COMPONENT;
+    component = ADDON_MOD_DATA_COMPONENT_LEGACY;
     pluginName = 'data';
 
     access?: AddonModDataGetDataAccessInformationWSResponse;
@@ -98,7 +105,7 @@ export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComp
 
     hasNextPage = false;
     entriesRendered = '';
-    extraImports: Type<unknown>[] = [AddonModDataComponentsCompileModule];
+    extraImports: Type<unknown>[] = [];
 
     jsData?: {
         fields: Record<number, AddonModDataField>;
@@ -127,24 +134,19 @@ export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComp
     protected ratingSyncObserver?: CoreEventObserver;
     protected logSearch?: () => void;
 
-    constructor(
-        protected content?: IonContent,
-        @Optional() courseContentsPage?: CoreCourseContentsPage,
-    ) {
-        super('AddonModDataIndexComponent', content, courseContentsPage);
-    }
-
     /**
      * @inheritdoc
      */
     async ngOnInit(): Promise<void> {
         await super.ngOnInit();
 
+        this.extraImports = await AddonModDataHelper.getComponentsToCompile();
+
         this.selectedGroup = this.group || 0;
 
         // Refresh entries on change.
         this.entryChangedObserver = CoreEvents.on(ADDON_MOD_DATA_ENTRY_CHANGED, (eventData) => {
-            if (this.database?.id == eventData.dataId) {
+            if (this.database?.id === eventData.dataId) {
                 this.showLoading = true;
 
                 return this.loadContent(true);
@@ -153,14 +155,14 @@ export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComp
 
         // Listen for offline ratings saved and synced.
         this.ratingOfflineObserver = CoreEvents.on(CoreRatingProvider.RATING_SAVED_EVENT, (data) => {
-            if (data.component == 'mod_data' && data.ratingArea == 'entry' && data.contextLevel == ContextLevel.MODULE
-                    && data.instanceId == this.database?.coursemodule) {
+            if (data.component === 'mod_data' && data.ratingArea === 'entry' && data.contextLevel === ContextLevel.MODULE
+                    && data.instanceId === this.database?.coursemodule) {
                 this.hasOfflineRatings = true;
             }
         });
         this.ratingSyncObserver = CoreEvents.on(CoreRatingSyncProvider.SYNCED_EVENT, (data) => {
-            if (data.component == 'mod_data' && data.ratingArea == 'entry' && data.contextLevel == ContextLevel.MODULE
-                    && data.instanceId == this.database?.coursemodule) {
+            if (data.component === 'mod_data' && data.ratingArea === 'entry' && data.contextLevel === ContextLevel.MODULE
+                    && data.instanceId === this.database?.coursemodule) {
                 this.hasOfflineRatings = false;
             }
         });
@@ -184,7 +186,7 @@ export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComp
             promises.push(AddonModData.invalidateFieldsData(this.database.id));
 
             if (this.hasComments) {
-                CoreEvents.trigger(CoreCommentsProvider.REFRESH_COMMENTS_EVENT, {
+                CoreEvents.trigger(CORE_COMMENTS_REFRESH_EVENT, {
                     contextLevel: ContextLevel.MODULE,
                     instanceId: this.database.coursemodule,
                 }, CoreSites.getCurrentSiteId());
@@ -201,7 +203,7 @@ export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComp
      * @returns True if refresh is needed, false otherwise.
      */
     protected isRefreshSyncNeeded(syncEventData: AddonModDataAutoSyncData): boolean {
-        if (this.database && syncEventData.dataId == this.database.id && syncEventData.entryId === undefined) {
+        if (this.database && syncEventData.dataId === this.database.id && syncEventData.entryId === undefined) {
             this.showLoading = true;
             // Refresh the data.
             this.content?.scrollToTop();
@@ -245,19 +247,19 @@ export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComp
         });
 
         if (!this.access.timeavailable) {
-            const time = CoreTimeUtils.timestamp();
+            const time = CoreTime.timestamp();
 
             this.timeAvailableFrom = this.database.timeavailablefrom && time < this.database.timeavailablefrom
                 ? this.database.timeavailablefrom * 1000
                 : undefined;
             this.timeAvailableFromReadable = this.timeAvailableFrom
-                ? CoreTimeUtils.userDate(this.timeAvailableFrom)
+                ? CoreTime.userDate(this.timeAvailableFrom)
                 : undefined;
             this.timeAvailableTo = this.database.timeavailableto && time > this.database.timeavailableto
                 ? this.database.timeavailableto * 1000
                 : undefined;
             this.timeAvailableToReadable = this.timeAvailableTo
-                ? CoreTimeUtils.userDate(this.timeAvailableTo)
+                ? CoreTime.userDate(this.timeAvailableTo)
                 : undefined;
 
             this.isEmpty = true;
@@ -274,7 +276,7 @@ export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComp
 
         this.fields = CoreArray.toObject(fields, 'id');
         this.fieldsArray = CoreObject.toArray(this.fields);
-        if (this.fieldsArray.length == 0) {
+        if (this.fieldsArray.length === 0) {
             canSearch = false;
             canAdd = false;
         }
@@ -346,7 +348,7 @@ export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComp
                 this.fieldsArray,
             );
 
-            headerAndFooter = CoreDomUtils.fixHtml(headerAndFooter);
+            headerAndFooter = CoreDom.fixHtml(headerAndFooter);
 
             // Get first entry from the whole list.
             if (!this.search.searching || !this.firstEntry) {
@@ -518,7 +520,7 @@ export class AddonModDataIndexComponent extends CoreCourseModuleMainActivityComp
 
         // Try to find page number and offset of the entry.
         if (!this.search.searching) {
-            const pageXOffset = this.entries.findIndex((entry) => entry.id == entryId);
+            const pageXOffset = this.entries.findIndex((entry) => entry.id === entryId);
             if (pageXOffset >= 0) {
                 params.offset = this.search.page * ADDON_MOD_DATA_ENTRIES_PER_PAGE + pageXOffset;
                 params.sortBy = this.search.sortBy;

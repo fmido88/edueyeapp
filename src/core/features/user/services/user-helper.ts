@@ -17,32 +17,14 @@ import { CoreNavigator } from '@services/navigator';
 import { CoreSites } from '@services/sites';
 
 import { makeSingleton, Translate } from '@singletons';
-import { CoreUser, CoreUserProfile, CoreUserRole } from './user';
-import { CoreTime } from '@singletons/time';
+import { CoreUser, CoreUserRole } from './user';
+import { CoreTime } from '@static/time';
 
 /**
  * Service that provides some features regarding users information.
  */
 @Injectable({ providedIn: 'root' })
 export class CoreUserHelperProvider {
-
-    /**
-     * Formats a user address, concatenating address, city and country.
-     *
-     * @param address Address.
-     * @param city City.
-     * @param country Country.
-     * @returns Formatted address.
-     * @deprecated since 4.3. Not used anymore.
-     */
-    formatAddress(address?: string, city?: string, country?: string): string {
-        const separator = Translate.instant('core.listsep');
-        let values = [address, city, country];
-
-        values = values.filter((value) => value && value.length > 0);
-
-        return values.join(separator + ' ');
-    }
 
     /**
      * Formats a user role list, translating and concatenating them.
@@ -58,10 +40,10 @@ export class CoreUserHelperProvider {
         const separator = Translate.instant('core.listsep');
 
         return roles.map((value) => {
-            const translation = Translate.instant('core.user.' + value.shortname);
+            const translation = Translate.instant(`core.user.${value.shortname}`);
 
             return translation.indexOf('core.user.') < 0 ? translation : value.shortname;
-        }).join(separator + ' ');
+        }).join(`${separator} `);
     }
 
     /**
@@ -83,22 +65,6 @@ export class CoreUserHelperProvider {
         }
 
         await CoreNavigator.navigate('/user/completeprofile', { params: { siteId }, reset: true });
-    }
-
-    /**
-     * Get the user initials.
-     *
-     * @param user User object.
-     * @returns User initials.
-     * @deprecated since 4.4. Use getUserInitialsFromParts instead.
-     */
-    getUserInitials(user: Partial<CoreUserProfile>): string {
-        if (!user.firstname && !user.lastname) {
-            // @TODO: Use local info or check WS to get initials from.
-            return '';
-        }
-
-        return (user.firstname?.charAt(0) || '') + (user.lastname?.charAt(0) || '');
     }
 
     /**

@@ -19,6 +19,7 @@ import {
     CoreRemindersService,
 } from '@features/reminders/services/reminders';
 import { REMINDERS_DISABLED } from '@features/reminders/constants';
+import { CoreSharedModule } from '@/core/shared.module';
 
 /**
  * Page that displays the calendar settings.
@@ -26,8 +27,11 @@ import { REMINDERS_DISABLED } from '@features/reminders/constants';
 @Component({
     selector: 'page-addon-calendar-settings',
     templateUrl: 'settings.html',
+    imports: [
+        CoreSharedModule,
+    ],
 })
-export class AddonCalendarSettingsPage implements OnInit {
+export default class AddonCalendarSettingsPage implements OnInit {
 
     defaultTimeLabel = '';
 
@@ -54,7 +58,7 @@ export class AddonCalendarSettingsPage implements OnInit {
         const { CoreRemindersSetReminderMenuComponent } =
             await import('@features/reminders/components/set-reminder-menu/set-reminder-menu');
 
-        const reminderTime = await CorePopovers.open<{timeBefore: number}>({
+        const reminderTime = await CorePopovers.open<{ timeBefore: number }>({
             component: CoreRemindersSetReminderMenuComponent,
             componentProps: {
                 initialValue: this.defaultTime,

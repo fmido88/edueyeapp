@@ -13,17 +13,19 @@
 // limitations under the License.
 
 import { DownloadStatus } from '@/core/constants';
-import { Component, ElementRef, HostBinding, Input, OnChanges, OnDestroy, OnInit } from '@angular/core';
-import { CoreCourse } from '@features/course/services/course';
-import { CoreCourseHelper, CorePrefetchStatusInfo } from '@features/course/services/course-helper';
-import { CoreUser } from '@features/user/services/user';
+import { Component, ElementRef, Input, OnChanges, OnDestroy, OnInit, inject } from '@angular/core';
+import {
+    CoreCourseDownloadStatusHelper,
+    CoreEventCourseStatusChanged,
+} from '@features/course/services/course-download-status-helper';
+import { CoreCourseHelper } from '@features/course/services/course-helper';
+import { CoreUserPreferences } from '@features/user/services/user-preferences';
 import { CoreNavigator } from '@services/navigator';
 import { CoreSites } from '@services/sites';
 import { Translate } from '@singletons';
-import { CoreColors } from '@singletons/colors';
-import { CoreEventCourseStatusChanged, CoreEventObserver, CoreEvents } from '@singletons/events';
+import { CoreEventObserver, CoreEvents } from '@static/events';
 import { CoreCourseListItem, CoreCourses } from '../../services/courses';
-import { CoreCoursesHelper, CoreEnrolledCourseDataWithExtraInfoAndOptions } from '../../services/courses-helper';
+import { CoreEnrolledCourseDataWithExtraInfoAndOptions } from '../../services/courses-helper';
 import { CoreEnrolHelper } from '@features/enrol/services/enrol-helper';
 import { CoreDownloadStatusTranslatable } from '@components/download-refresh/download-refresh';
 import { toBoolean } from '@/core/transforms/boolean';
@@ -35,9 +37,17 @@ import {
     CORE_COURSES_STATE_HIDDEN,
     CORE_COURSES_STATE_FAVOURITE,
 } from '@features/courses/constants';
-import { CORE_COURSE_ALL_COURSES_CLEARED, CORE_COURSE_PROGRESS_UPDATED_EVENT } from '@features/course/constants';
+import {
+    CORE_COURSE_ALL_COURSES_CLEARED,
+    CORE_COURSE_PROGRESS_UPDATED_EVENT,
+    CoreCourseDownloadStatusIcon,
+    COURSE_STATUS_CHANGED_EVENT,
+} from '@features/course/constants';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { CoreErrorHelper } from '@services/error-helper';
+import { CoreSharedModule } from '@/core/shared.module';
+import { CoreEnrolInfoIcon } from '@features/enrol/services/enrol-delegate';
+import { CoreCoursePrefetch, CorePrefetchStatusInfo } from '@features/course/services/course-prefetch';
 
 /**
  * This directive is meant to display an item for a list of courses.
@@ -50,6 +60,13 @@ import { CoreErrorHelper } from '@services/error-helper';
     selector: 'core-courses-course-list-item',
     templateUrl: 'core-courses-course-list-item.html',
     styleUrl: 'course-list-item.scss',
+    imports: [
+        CoreSharedModule,
+    ],
+    host: {
+        '[attr.data-course-id]': 'course.id',
+        '[attr.data-category-id]': 'course.categoryid',
+    },
 })
 export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, OnChanges {
 
@@ -57,10 +74,10 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
     @Input({ transform: toBoolean }) showDownload = false; // If true, will show download button.
     @Input() layout: 'listwithenrol'|'summarycard'|'list'|'card' = 'listwithenrol';
 
-    enrolmentIcons: CoreCoursesEnrolmentIcons[] = [];
+    enrolmentIcons: CoreEnrolInfoIcon[] = [];
     isEnrolled = false;
     prefetchCourseData: CorePrefetchStatusInfo = {
-        icon: '',
+        icon: CoreCourseDownloadStatusIcon.NOT_DOWNLOADABLE,
         statusTranslatable: 'core.loading',
         status: DownloadStatus.DOWNLOADABLE_NOT_DOWNLOADED,
         loading: true,
@@ -81,15 +98,10 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
     protected isDestroyed = false;
     protected courseStatusObserver?: CoreEventObserver;
 
-    protected element: HTMLElement;
+    protected element: HTMLElement = inject(ElementRef).nativeElement;
     protected progressObserver: CoreEventObserver;
 
-    @HostBinding('attr.data-course-id') protected get courseId(): number {
-        return this.course.id;
-    }
-
-    constructor(element: ElementRef) {
-        this.element = element.nativeElement;
+    constructor() {
         const siteId = CoreSites.getCurrentSiteId();
         this.progressObserver = CoreEvents.on(CORE_COURSE_PROGRESS_UPDATED_EVENT, (data) => {
             if (!this.course || this.course.id !== data.courseId || !('progress' in this.course)) {
@@ -105,10 +117,8 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
      * @inheritdoc
      */
     async ngOnInit(): Promise<void> {
-        this.setCourseColor();
-
         // Assume is enroled if mode is not listwithenrol.
-        this.isEnrolled = this.layout != 'listwithenrol' || this.course.progress !== undefined;
+        this.isEnrolled = this.layout !== 'listwithenrol' || this.course.progress !== undefined;
 
         if (!this.isEnrolled) {
             try {
@@ -135,32 +145,6 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
     }
 
     /**
-     * Removes the course image set because it cannot be loaded and set the fallback icon color.
-     */
-    loadFallbackCourseIcon(): void {
-        this.course.courseimage = undefined;
-
-        // Set the color because it won't be set at this point.
-        this.setCourseColor();
-    }
-
-    /**
-     * Set course color.
-     */
-    protected async setCourseColor(): Promise<void> {
-        await CoreCoursesHelper.loadCourseColorAndImage(this.course);
-
-        if (this.course.color) {
-            this.element.style.setProperty('--course-color', this.course.color);
-
-            const tint = CoreColors.lighter(this.course.color, 50);
-            this.element.style.setProperty('--course-color-tint', tint);
-        } else if(this.course.colorNumber !== undefined) {
-            this.element.classList.add('course-color-' + this.course.colorNumber);
-        }
-    }
-
-    /**
      * @inheritdoc
      */
     ngOnChanges(): void {
@@ -173,7 +157,7 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
      * Helper function to update course fields.
      */
     protected updateCourseFields(): void {
-        this.progress = 'progress' in this.course && typeof this.course.progress == 'number' ? this.course.progress : -1;
+        this.progress = 'progress' in this.course && typeof this.course.progress === 'number' ? this.course.progress : -1;
         this.completionUserTracked = 'completionusertracked' in this.course && this.course.completionusertracked;
     }
 
@@ -193,12 +177,9 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
 
     /**
      * Initialize prefetch course.
-     *
-     * @param forceInit Force initialization of prefetch course info.
      */
-    async initPrefetchCourse(forceInit = false): Promise<void> {
-        if (!this.isEnrolled || !this.showDownload ||
-            (this.courseOptionMenuEnabled && !forceInit)) {
+    async initPrefetchCourse(): Promise<void> {
+        if (!this.isEnrolled || !this.showDownload) {
             return;
         }
 
@@ -208,20 +189,20 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
         }
 
         // Listen for status change in course.
-        this.courseStatusObserver = CoreEvents.on(CoreEvents.COURSE_STATUS_CHANGED, (data: CoreEventCourseStatusChanged) => {
-            if (data.courseId == this.course.id || data.courseId == CORE_COURSE_ALL_COURSES_CLEARED) {
+        this.courseStatusObserver = CoreEvents.on(COURSE_STATUS_CHANGED_EVENT, (data: CoreEventCourseStatusChanged) => {
+            if (data.courseId == this.course.id || data.courseId === CORE_COURSE_ALL_COURSES_CLEARED) {
                 this.updateCourseStatus(data.status);
             }
         }, CoreSites.getCurrentSiteId());
 
         // Determine course prefetch icon.
-        const status = await CoreCourse.getCourseStatus(this.course.id);
+        const status = await CoreCourseDownloadStatusHelper.getCourseStatus(this.course.id);
 
         this.updateCourseStatus(status);
 
         if (this.prefetchCourseData.loading) {
             // Course is being downloaded. Get the download promise.
-            const promise = CoreCourseHelper.getCourseDownloadPromise(this.course.id);
+            const promise = CoreCoursePrefetch.getCourseDownloadPromise(this.course.id);
             if (promise) {
                 // There is a download promise. If it fails, show an error.
                 promise.catch((error) => {
@@ -231,7 +212,7 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
                 });
             } else {
                 // No download, this probably means that the app was closed while downloading. Set previous status.
-                CoreCourse.setCoursePreviousStatus(this.course.id);
+                CoreCourseDownloadStatusHelper.setCoursePreviousStatus(this.course.id);
             }
         }
 
@@ -243,7 +224,7 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
      * @param status Status to show.
      */
     protected updateCourseStatus(status: DownloadStatus): void {
-        const statusData = CoreCourseHelper.getCoursePrefetchStatusInfo(status);
+        const statusData = CoreCoursePrefetch.getCoursePrefetchStatusInfo(status);
 
         this.courseStatus = status;
         this.prefetchCourseData.status = statusData.status;
@@ -263,7 +244,7 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
         event?.stopPropagation();
 
         try {
-            await CoreCourseHelper.confirmAndPrefetchCourse(this.prefetchCourseData, this.course);
+            await CoreCoursePrefetch.confirmAndPrefetchCourse(this.prefetchCourseData, this.course);
         } catch (error) {
             if (!this.isDestroyed) {
                 CoreAlerts.showError(error, { default: Translate.instant('core.course.errordownloadingcourse') });
@@ -290,7 +271,7 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
         const modal = await CoreLoadings.show();
 
         try {
-            await CoreCourseHelper.deleteCourseFiles(this.course.id);
+            await CoreCoursePrefetch.deleteCourseFiles(this.course.id);
         } catch (error) {
             CoreAlerts.showError(error, { default: Translate.instant('core.errordeletefile') });
         } finally {
@@ -307,7 +288,7 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
         event.preventDefault();
         event.stopPropagation();
 
-        this.initPrefetchCourse(true);
+        this.initPrefetchCourse();
 
         const { CoreCoursesCourseOptionsMenuComponent } = await import('../course-options-menu/course-options-menu');
 
@@ -359,8 +340,8 @@ export class CoreCoursesCourseListItemComponent implements OnInit, OnDestroy, On
 
         // We should use null to unset the preference.
         try {
-            await CoreUser.updateUserPreference(
-                'block_myoverview_hidden_course_' + this.course.id,
+            await CoreUserPreferences.setPreferenceOnline(
+                `block_myoverview_hidden_course_${this.course.id}`,
                 hide ? '1' : undefined,
             );
 

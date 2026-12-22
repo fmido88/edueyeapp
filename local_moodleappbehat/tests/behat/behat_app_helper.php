@@ -34,6 +34,11 @@ interface behat_app_listener {
     function on_app_load(): void;
 
     /**
+     * Called when the app is ready.
+     */
+    function on_app_ready(): void;
+
+    /**
      * Called before the app is unloaded.
      */
     function on_app_unload(): void;
@@ -43,7 +48,7 @@ interface behat_app_listener {
 /**
  * A trait containing functionality used by the behat app context.
  *
- * @package    core
+ * @package    local_moodleappbehat
  * @category   test
  * @copyright  2018 The Open University
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -181,15 +186,17 @@ class behat_app_helper extends behat_base {
             $service->enabled = 1;
             $webservicemanager->update_external_service($service);
         }
+
+        // The default window size for LMS tests is 1366x768.
+        $this->getSession()->getDriver()->resizeWindow(1366, 768);
     }
 
     /**
      * Goes to the app page and then sets up some initial JavaScript so we can use it.
      *
-     * @param string $url App URL
      * @throws DriverException If the app fails to load properly
      */
-    protected function prepare_browser(array $options = []) {
+    protected function prepare_browser() {
         if ($this->evaluate_script('window.behat') && $this->runtime_js('hasInitialized()')) {
             // Already initialized.
             return;
@@ -214,6 +221,11 @@ class behat_app_helper extends behat_base {
 
         // Wait the application to load.
         $this->spin(function($context) {
+            // Make sure the behat API has been loaded.
+            if (!$this->evaluate_script('window.behat')) {
+                throw new DriverException('Behat API not found in window');
+            }
+
             $title = $context->getSession()->getPage()->find('xpath', '//title');
 
             if ($title) {
@@ -227,10 +239,11 @@ class behat_app_helper extends behat_base {
             throw new DriverException('Moodle App not found in browser');
         }, false, 60);
 
+        $this->notify_ready();
+
         try {
             // Init Behat JavaScript runtime.
             $initoptions = json_encode([
-                'skipOnBoarding' => $options['skiponboarding'] ?? true,
                 'configOverrides' => $this->appconfig,
             ]);
 
@@ -324,10 +337,13 @@ class behat_app_helper extends behat_base {
         preg_match_all("/\\$\\{([^:}]+):([^}]+)\\}/", $text, $matches);
 
         foreach ($matches[0] as $index => $match) {
-            if ($matches[2][$index] == 'cmid') {
-                $coursemodule = $DB->get_record('course_modules', ['idnumber' => $matches[1][$index]]);
-                $text = str_replace($match, $coursemodule->id, $text);
+            $coursemodule = (array) $DB->get_record('course_modules', ['idnumber' => $matches[1][$index]]);
+            $property = $matches[2][$index] === 'cmid' ? 'id' : $matches[2][$index];
+            if (!isset($coursemodule[$property])) {
+                throw new DriverException("Property '$matches[2][$index]' not found in activity '$matches[1][$index]'.");
             }
+
+            $text = str_replace($match, $coursemodule[$property], $text);
         }
 
         return $text;
@@ -339,6 +355,17 @@ class behat_app_helper extends behat_base {
     protected function notify_load(): void {
         foreach (self::$listeners as $listener) {
             $listener->on_app_load();
+        }
+    }
+
+    /**
+     * Notify to listeners that the app is ready.
+     */
+    protected function notify_ready(): void {
+        foreach (self::$listeners as $listener) {
+            if (method_exists($listener, 'on_app_ready')) {
+                $listener->on_app_ready();
+            }
         }
     }
 
@@ -358,7 +385,7 @@ class behat_app_helper extends behat_base {
      * @return mixed Result.
      */
     protected function runtime_js(string $script) {
-        return $this->evaluate_script("window.behat?.$script");
+        return $this->evaluate_script("window.behat ? await window.behat.$script : 'ERROR - Behat API not loaded'");
     }
 
     /**
@@ -406,7 +433,7 @@ class behat_app_helper extends behat_base {
         $usertoken = $DB->get_record('external_tokens', $token_params);
         if (!$usertoken) {
             $context = context_system::instance();
-            $token = external_generate_token(EXTERNAL_TOKEN_PERMANENT, $service, $userid, $context);
+            $token = \core_external\util::generate_token(EXTERNAL_TOKEN_PERMANENT, $service, $userid, $context);
             $token_params['token'] = $token;
             $privatetoken = $DB->get_field('external_tokens', 'privatetoken', $token_params);
         } else {
@@ -427,7 +454,7 @@ class behat_app_helper extends behat_base {
 
         $this->i_log_out_in_app(false);
 
-        $this->handle_url($url, $successXPath);
+        $this->handle_url($url, $successXPath, true);
     }
 
     /**
@@ -445,7 +472,7 @@ class behat_app_helper extends behat_base {
             'redirect' => $path,
         ]);
 
-        $this->handle_url($url, $successXPath, $username ? 'This link belongs to another site' : '');
+        $this->handle_url($url, $successXPath);
     }
 
     /**
@@ -490,15 +517,20 @@ class behat_app_helper extends behat_base {
      *
      * @param string $customurl To navigate.
      * @param string $successXPath The XPath of the element to lookat after navigation.
-     * @param string $texttofind If set, when this text is found the operation is considered finished. This is useful for
-     *                           operations that might expect user input before finishing, like a confirm modal.
+     * @param boolean $confirm Whether to confirm the site change when prompted.
      */
-    protected function handle_url(string $customurl, string $successXPath = '', string $texttofind = '') {
+    protected function handle_url(string $customurl, string $successXPath = '', bool $confirm = false) {
+        $texttofind = 'Only continue if you trust this site.';
         $result = $this->zone_js("customUrlSchemes.handleCustomURL('$customurl')", false, $texttofind);
 
         if ($result !== 'OK') {
             throw new DriverException('Error handling url - ' . $customurl . ' - '.$result);
         }
+
+        if ($confirm) {
+            $this->i_press_in_the_app('"Open site"');
+        }
+
         if (!empty($successXPath)) {
             // Wait until the page appears.
             $this->spin(
@@ -513,7 +545,9 @@ class behat_app_helper extends behat_base {
 
         $this->wait_for_pending_js();
 
-        $this->i_wait_the_app_to_restart();
+        if ($confirm) {
+            $this->i_wait_the_app_to_restart();
+        }
     }
 
     /**
@@ -768,7 +802,7 @@ EOF;
      */
     protected function resize_app_window(int $width = 500, int $height = 720) {
         $offset = $this->evaluate_script("{
-            x: window.outerWidth - document.body.offsetWidth,
+            x: window.outerWidth - window.innerWidth,
             y: window.outerHeight - window.innerHeight,
         }");
 
@@ -828,5 +862,28 @@ EOF;
         // Ideally, we wouldn't wait a fixed amount of time. But it is not straightforward to wait for animations
         // to finish, so for now we'll just wait 300ms.
         usleep(300000);
+    }
+
+    /**
+     * Get window names, excluding Chrome extensions.
+     * Workaround for bug: https://github.com/SeleniumHQ/selenium/issues/15330
+     *
+     * @return array
+     */
+    protected function get_window_names(): array {
+        $activeWindowName = $this->getSession()->getWindowName();
+
+        $windowNames = [];
+        foreach ($this->getSession()->getWindowNames() as $windowName) {
+            $this->getSession()->switchToWindow($windowName);
+            $windowUrl = $this->getSession()->getCurrentUrl();
+            if (strpos($windowUrl, 'chrome-extension://') !== 0) {
+                $windowNames[] = $windowName;
+            }
+        }
+
+        $this->getSession()->switchToWindow($activeWindowName);
+
+        return $windowNames;
     }
 }

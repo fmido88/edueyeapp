@@ -8,11 +8,13 @@
             <h1>{{ 'core.settings.developeroptions' | translate }}</h1>
         </ion-title>
 
-        <ion-buttons slot="end" *ngIf="siteId">
-            <ion-button fill="clear" (click)="copyInfo()" [ariaLabel]="'core.settings.copyinfo' | translate">
-                <ion-icon slot="icon-only" name="fas-clipboard" aria-hidden="true" />
-            </ion-button>
-        </ion-buttons>
+        @if (siteId) {
+            <ion-buttons slot="end">
+                <ion-button fill="clear" (click)="copyInfo()" [ariaLabel]="'core.settings.copyinfo' | translate">
+                    <ion-icon slot="icon-only" name="fas-clipboard" aria-hidden="true" />
+                </ion-button>
+            </ion-buttons>
+        }
     </ion-toolbar>
 </ion-header>
 <ion-content>
@@ -28,17 +30,20 @@
                 <p class="item-heading">Force safe area margins</p>
             </ion-toggle>
         </ion-item>
-        <ion-item class="ion-text-wrap" *ngIf="stagingSitesCount && enableStagingSites !== undefined">
-            <ion-toggle [(ngModel)]="enableStagingSites" (ionChange)="setEnabledStagingSites($event.detail.checked)">
-                <p class="item-heading">Enable staging sites <ion-badge>{{stagingSitesCount}}</ion-badge></p>
-            </ion-toggle>
-        </ion-item>
+        @if (stagingSitesCount && enableStagingSites !== undefined) {
+            <ion-item class="ion-text-wrap">
+                <ion-toggle [(ngModel)]="enableStagingSites" (ionChange)="setEnabledStagingSites($event.detail.checked)">
+                    <p class="item-heading">Enable staging sites <ion-badge>{{stagingSitesCount}}</ion-badge></p>
+                </ion-toggle>
+            </ion-item>
+        }
         <ion-item class="ion-text-wrap">
             <ion-toggle [(ngModel)]="alwaysShowLoginForm" (ionChange)="alwaysShowLoginFormChanged()">
                 <p class="item-heading">Always show login form</p>
             </ion-toggle>
         </ion-item>
-        <ng-container *ngIf="siteId">
+        @if (siteId) {
+
             <ion-item class="ion-text-wrap">
                 <ion-toggle [(ngModel)]="remoteStyles" (ionChange)="remoteStylesChanged()">
                     <p class="item-heading">Enable remote styles <ion-badge>{{remoteStylesCount}}</ion-badge>
@@ -51,16 +56,19 @@
                     </p>
                 </ion-toggle>
             </ion-item>
-        </ng-container>
 
-        <ion-item class="ion-text-wrap" *ngIf="userToursEnabled">
-            <ion-label>
-                <p class="item-heading">Reset user tours</p>
-            </ion-label>
-            <ion-button (click)="resetUserTours()" aria-label="Reset user tours" fill="clear" slot="end">
-                <ion-icon slot="icon-only" aria-hidden="true" name="fas-repeat" />
-            </ion-button>
-        </ion-item>
+        }
+
+        @if (userToursEnabled) {
+            <ion-item class="ion-text-wrap">
+                <ion-label>
+                    <p class="item-heading">Reset user tours</p>
+                </ion-label>
+                <ion-button (click)="resetUserTours()" aria-label="Reset user tours" fill="clear" slot="end">
+                    <ion-icon slot="icon-only" aria-hidden="true" name="fas-repeat" />
+                </ion-button>
+            </ion-item>
+        }
 
         <ion-item class="ion-text-wrap">
             <ion-label>
@@ -69,12 +77,6 @@
             <ion-button (click)="invalidateCaches()" aria-label="Invalidate caches" fill="clear" slot="end">
                 <ion-icon slot="icon-only" aria-hidden="true" name="fas-rotate-right" />
             </ion-button>
-        </ion-item>
-
-        <ion-item class="ion-text-wrap" (click)="openErrorLog()" [detail]="true" button>
-            <ion-label>
-                <p class="item-heading">Error log</p>
-            </ion-label>
         </ion-item>
 
         <ion-item class="ion-text-wrap">
@@ -87,7 +89,50 @@
             </ion-button>
         </ion-item>
 
-        <ng-container *ngIf="siteId">
+        <ion-item class="ion-text-wrap" (click)="openErrorLog()" [detail]="true" button>
+            <ion-label>
+                <p class="item-heading">Error log</p>
+            </ion-label>
+        </ion-item>
+
+        @for (item of extraPageItems(); track item.page) {
+            <ion-item class="ion-text-wrap {{item.class ?? ''}}" (click)="openExtraItem(item)" [detail]="true" button>
+                <ion-label>
+                    <p class="item-heading">{{ item.title }}</p>
+                </ion-label>
+            </ion-item>
+        }
+
+        @if (siteId) {
+
+            <ion-item class="ion-text-wrap">
+                <ion-label>
+                    <p class="item-heading">Is admin</p>
+                    <p>
+                        @if (isAdmin) {
+                            {{ 'core.yes' | translate }}
+                        } @else {
+                            {{ 'core.no' | translate }}
+                        }
+                    </p>
+                </ion-label>
+            </ion-item>
+
+            @if (isManager !== undefined) {
+                <ion-item class="ion-text-wrap">
+                    <ion-label>
+                        <p class="item-heading">Is manager</p>
+                        <p>
+                            @if (isManager) {
+                                {{ 'core.yes' | translate }}
+                            } @else {
+                                {{ 'core.no' | translate }}
+                            }
+                        </p>
+                    </ion-label>
+                </ion-item>
+            }
+
             <ion-item class="ion-text-wrap">
                 <ion-label>
                     <p class="item-heading">WebService token</p>
@@ -98,9 +143,9 @@
                 <ion-label>
                     <p class="item-heading">Private token</p>
                     @if (privateToken) {
-                    <p>{{ privateToken }}</p>
+                        <p>{{ privateToken }}</p>
                     } @else {
-                    <p>---</p>
+                        <p>---</p>
                     }
                 </ion-label>
             </ion-item>
@@ -108,31 +153,33 @@
                 <ion-label>
                     <p class="item-heading">Files access key</p>
                     @if (filesAccessKey) {
-                    <p>{{ filesAccessKey }}</p>
+                        <p>{{ filesAccessKey }}</p>
                     } @else {
-                    <p>---</p>
+                        <p>---</p>
                     }
                 </ion-label>
             </ion-item>
 
             @if (privateToken) {
-            <ion-item class="ion-text-wrap" *ngIf="autoLoginTimeBetweenRequests">
-                <ion-label>
-                    <p class="item-heading">Minimum time between auto-login requests</p>
-                    <p>{{ autoLoginTimeBetweenRequests | coreDuration }}</p>
-                </ion-label>
-            </ion-item>
-            <ion-item class="ion-text-wrap">
-                <ion-label>
-                    <p class="item-heading">Last auto login in this device</p>
-                    @if (lastAutoLoginTime && lastAutoLoginTime > 0) {
-                    <p>{{ lastAutoLoginTime | coreTimeAgo }}</p>
-                    <ion-note class="core-text-sm">This value will reset when the app is restarted.</ion-note>
-                    } @else {
-                    <p>---</p>
-                    }
-                </ion-label>
-            </ion-item>
+                @if (autoLoginTimeBetweenRequests) {
+                    <ion-item class="ion-text-wrap">
+                        <ion-label>
+                            <p class="item-heading">Minimum time between auto-login requests</p>
+                            <p>{{ autoLoginTimeBetweenRequests | coreDuration }}</p>
+                        </ion-label>
+                    </ion-item>
+                }
+                <ion-item class="ion-text-wrap">
+                    <ion-label>
+                        <p class="item-heading">Last auto login in this device</p>
+                        @if (lastAutoLoginTime && lastAutoLoginTime > 0) {
+                            <p>{{ lastAutoLoginTime | coreTimeAgo }}</p>
+                            <ion-note class="core-text-sm">This value will reset when the app is restarted.</ion-note>
+                        } @else {
+                            <p>---</p>
+                        }
+                    </ion-label>
+                </ion-item>
             }
 
             <ion-item-divider>
@@ -140,29 +187,61 @@
                     <h2>Disabled features</h2>
                 </ion-label>
             </ion-item-divider>
-            <ion-item *ngIf="disabledFeatures.length === 0">
-                <ion-label>There are no features disabled</ion-label>
-            </ion-item>
-            <ion-item class="ion-text-wrap" *ngFor="let feature of disabledFeatures">
+            @for (feature of disabledFeatures; track feature) {
+                <ion-item class="ion-text-wrap">
+                    <ion-label>
+                        <p class="item-heading">{{ feature }}</p>
+                    </ion-label>
+                </ion-item>
+            } @empty {
+                <ion-item>
+                    <ion-label>There are no features disabled.</ion-label>
+                </ion-item>
+            }
+
+            <ion-item-divider>
                 <ion-label>
-                    <p class="item-heading">{{ feature }}</p>
+                    <h2>WebService overrides</h2>
                 </ion-label>
-            </ion-item>
+            </ion-item-divider>
+            @if (wsOverrides().length === 0) {
+                <ion-item>
+                    <ion-label>There are no overrides.</ion-label>
+                </ion-item>
+            } @else {
+                <ion-grid class="ion-text-wrap ion-padding-horizontal">
+                    @for (override of wsOverrides(); track $index) {
+                        <ion-row>
+                            <ion-col>{{ override.method }}</ion-col>
+                            <ion-col class="ion-text-end">{{ override.count }}</ion-col>
+                        </ion-row>
+                    }
+                    <ion-row>
+                        <ion-col><strong>Total</strong></ion-col>
+                        <ion-col class="ion-text-end"><strong>{{ totalOverrides() }}</strong></ion-col>
+                    </ion-row>
+                </ion-grid>
+            }
 
             <ion-item-divider>
                 <ion-label>
                     <h2>Site plugins</h2>
                 </ion-label>
             </ion-item-divider>
-            <ion-item *ngIf="sitePlugins.length === 0">
-                <ion-label>There are no site plugins installed</ion-label>
-            </ion-item>
-            <ion-item class="ion-text-wrap" *ngFor="let plugin of sitePlugins">
-                <ion-label>
-                    <p class="item-heading">{{ plugin.addon }} ({{plugin.component}})</p>
-                    <p>{{plugin.version}}</p>
-                </ion-label>
-            </ion-item>
-        </ng-container>
+
+            @for (plugin of sitePlugins; track plugin) {
+                <ion-item class="ion-text-wrap">
+                    <ion-label>
+                        <p class="item-heading">{{ plugin.addon }} ({{plugin.component}})</p>
+                        <p>{{plugin.version}}</p>
+                    </ion-label>
+                </ion-item>
+            } @empty {
+                <ion-item>
+                    <ion-label>There are no site plugins installed</ion-label>
+                </ion-item>
+            }
+
+        }
     </ion-list>
 </ion-content>

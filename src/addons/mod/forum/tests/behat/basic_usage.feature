@@ -1,4 +1,4 @@
-@addon_mod_forum @app @mod @mod_forum @javascript
+@app_parallel_run_forum @addon_mod_forum @app @mod @mod_forum @javascript
 Feature: Test basic usage of forum activity in app
   In order to participate in the forum while using the mobile app
   As a student
@@ -53,7 +53,6 @@ Feature: Test basic usage of forum activity in app
   Scenario: Reply a post
     Given I entered the forum activity "Test forum name" on course "Course 1" as "student1" in the app
     When I replace "/.*/" within ".addon-mod-forum-discussion-author p" with "[Publication date]"
-    And I replace "/\d+ seconds ago/" within ".addon-mod-forum-discussion-more-info ion-note" with "[seconds] seconds ago"
     Then the UI should match the snapshot
 
     When I press "Initial discussion" in the app

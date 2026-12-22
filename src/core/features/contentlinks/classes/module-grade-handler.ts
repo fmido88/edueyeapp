@@ -17,6 +17,7 @@ import { CoreContentLinksHandlerBase } from './base-handler';
 import { CoreSites } from '@services/sites';
 import { CoreLoadings } from '@services/overlays/loadings';
 import { CoreCourseHelper } from '@features/course/services/course-helper';
+import { CORE_COURSE_MODULE_FEATURE_PREFIX } from '@features/course/constants';
 
 /**
  * Handler to handle URLs pointing to the grade of a module.
@@ -47,8 +48,8 @@ export class CoreContentLinksModuleGradeHandler extends CoreContentLinksHandlerB
         super();
 
         // Match the grade.php URL with an id param.
-        this.pattern = new RegExp('/mod/' + modName + '/grade.php.*([&?]id=\\d+)');
-        this.featureName = 'CoreCourseModuleDelegate_' + addon;
+        this.pattern = new RegExp(`/mod/${modName}/grade.php.*([&?]id=\\d+)`);
+        this.featureName = CORE_COURSE_MODULE_FEATURE_PREFIX + addon;
     }
 
     /**
@@ -74,7 +75,7 @@ export class CoreContentLinksModuleGradeHandler extends CoreContentLinksHandlerB
                 // Check if userid is the site's current user.
                 const modal = await CoreLoadings.show();
                 const site = await CoreSites.getSite(siteId);
-                if (!params.userid || Number(params.userid) == site.getUserId()) {
+                if (!params.userid || Number(params.userid) === site.getUserId()) {
                     // No user specified or current user. Navigate to module.
                     await CoreCourseHelper.navigateToModule(
                         Number(params.id),

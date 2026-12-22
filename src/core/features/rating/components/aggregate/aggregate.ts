@@ -22,7 +22,8 @@ import {
 } from '@features/rating/services/rating';
 import { CoreModals } from '@services/overlays/modals';
 import { CoreSites } from '@services/sites';
-import { CoreEventObserver, CoreEvents } from '@singletons/events';
+import { CoreEventObserver, CoreEvents } from '@static/events';
+import { CoreSharedModule } from '@/core/shared.module';
 
 /**
  * Component that displays the aggregation of a rating item.
@@ -30,6 +31,9 @@ import { CoreEventObserver, CoreEvents } from '@singletons/events';
 @Component({
     selector: 'core-rating-aggregate',
     templateUrl: 'core-rating-aggregate.html',
+    imports: [
+        CoreSharedModule,
+    ],
 })
 export class CoreRatingAggregateComponent implements OnChanges, OnDestroy {
 

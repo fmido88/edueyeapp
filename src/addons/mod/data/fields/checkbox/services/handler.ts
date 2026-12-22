@@ -20,7 +20,7 @@ import {
 } from '@addons/mod/data/services/data';
 import { AddonModDataFieldHandler } from '@addons/mod/data/services/data-fields-delegate';
 import { Injectable, Type } from '@angular/core';
-import { CoreFormFields } from '@singletons/form';
+import { CoreFormFields } from '@static/form';
 import { makeSingleton, Translate } from '@singletons';
 import type { AddonModDataFieldPluginBaseComponent } from '@addons/mod/data/classes/base-field-plugin-component';
 
@@ -50,8 +50,8 @@ export class AddonModDataFieldCheckboxHandlerService implements AddonModDataFiel
         inputData: CoreFormFields<string[]>,
     ): AddonModDataSearchEntriesAdvancedFieldFormatted[] {
 
-        const fieldName = 'f_' + field.id;
-        const reqName = 'f_' + field.id + '_allreq';
+        const fieldName = `f_${field.id}`;
+        const reqName = `f_${field.id}_allreq`;
 
         if (inputData[fieldName]) {
             const values: AddonModDataSearchEntriesAdvancedFieldFormatted[] = [];
@@ -78,7 +78,7 @@ export class AddonModDataFieldCheckboxHandlerService implements AddonModDataFiel
      * @inheritdoc
      */
     getFieldEditData(field: AddonModDataField, inputData: CoreFormFields<string[]>): AddonModDataSubfieldData[] {
-        const fieldName = 'f_' + field.id;
+        const fieldName = `f_${field.id}`;
 
         return [{
             fieldid: field.id,
@@ -94,7 +94,7 @@ export class AddonModDataFieldCheckboxHandlerService implements AddonModDataFiel
         inputData: CoreFormFields<string[]>,
         originalFieldData: AddonModDataEntryField,
     ): boolean {
-        const fieldName = 'f_' + field.id;
+        const fieldName = `f_${field.id}`;
 
         const content = originalFieldData?.content || '';
 

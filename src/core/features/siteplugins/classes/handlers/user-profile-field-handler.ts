@@ -14,10 +14,10 @@
 
 import { Type } from '@angular/core';
 
-import { AuthEmailSignupProfileField } from '@features/login/services/login-helper';
+import { AuthEmailSignupProfileField } from '@features/login/services/signup';
 import { CoreUserProfileField } from '@features/user/services/user';
 import { CoreUserProfileFieldHandler, CoreUserProfileFieldHandlerData } from '@features/user/services/user-profile-field-delegate';
-import { CoreFormFields } from '@singletons/form';
+import { CoreFormFields } from '@static/form';
 import { CoreSitePluginsBaseHandler } from './base-handler';
 
 /**
@@ -49,7 +49,7 @@ export class CoreSitePluginsUserProfileFieldHandler extends CoreSitePluginsBaseH
         formValues: CoreFormFields,
     ): Promise<CoreUserProfileFieldHandlerData> {
         // No getData function implemented, use a default behaviour.
-        const name = 'profile_field_' + field.shortname;
+        const name = `profile_field_${field.shortname}`;
 
         return {
             type: ('type' in field ? field.type : field.datatype) || '',

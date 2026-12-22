@@ -14,17 +14,15 @@
 
 import { DownloadStatus } from '@/core/constants';
 import { isSafeNumber, safeNumber, SafeNumber } from '@/core/utils/types';
-import { Component, OnDestroy, OnInit, Optional } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 
 import { CoreCourseModuleMainActivityComponent } from '@features/course/classes/main-activity-component';
-import { CoreCourseContentsPage } from '@features/course/pages/contents/contents';
 import { CoreQuestionBehaviourDelegate } from '@features/question/services/behaviour-delegate';
-import { IonContent } from '@ionic/angular';
 import { CoreNavigator } from '@services/navigator';
-import { CoreText } from '@singletons/text';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CoreText } from '@static/text';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { Translate } from '@singletons';
-import { CoreEventObserver, CoreEvents } from '@singletons/events';
+import { CoreEventObserver, CoreEvents } from '@static/events';
 import { AddonModQuizPrefetchHandler } from '../../services/handlers/prefetch';
 import {
     AddonModQuiz,
@@ -45,12 +43,17 @@ import {
 import {
     ADDON_MOD_QUIZ_ATTEMPT_FINISHED_EVENT,
     ADDON_MOD_QUIZ_AUTO_SYNCED,
-    ADDON_MOD_QUIZ_COMPONENT,
+    ADDON_MOD_QUIZ_COMPONENT_LEGACY,
     ADDON_MOD_QUIZ_PAGE_NAME,
     AddonModQuizAttemptStates,
 } from '../../constants';
 import { QuestionDisplayOptionsMarks } from '@features/question/constants';
 import { CoreAlerts } from '@services/overlays/alerts';
+import { AddonModQuizAttemptInfoComponent } from '../attempt-info/attempt-info';
+import { AddonModQuizAttemptStateComponent } from '../attempt-state/attempt-state';
+import { CoreCourseModuleNavigationComponent } from '@features/course/components/module-navigation/module-navigation';
+import { CoreCourseModuleInfoComponent } from '@features/course/components/module-info/module-info';
+import { CoreSharedModule } from '@/core/shared.module';
 
 /**
  * Component that displays a quiz entry page.
@@ -59,10 +62,17 @@ import { CoreAlerts } from '@services/overlays/alerts';
     selector: 'addon-mod-quiz-index',
     templateUrl: 'addon-mod-quiz-index.html',
     styleUrl: 'index.scss',
+    imports: [
+        CoreSharedModule,
+        CoreCourseModuleInfoComponent,
+        CoreCourseModuleNavigationComponent,
+        AddonModQuizAttemptStateComponent,
+        AddonModQuizAttemptInfoComponent,
+    ],
 })
 export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComponent implements OnInit, OnDestroy {
 
-    component = ADDON_MOD_QUIZ_COMPONENT;
+    component = ADDON_MOD_QUIZ_COMPONENT_LEGACY;
     pluginName = 'quiz';
     quiz?: AddonModQuizQuizData; // The quiz.
     now?: number; // Current time.
@@ -73,18 +83,20 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
     unsupportedRules: string[] = []; // List of unsupported access rules of the quiz.
     unsupportedQuestions: string[] = []; // List of unsupported question types of the quiz.
     behaviourSupported = false; // Whether the quiz behaviour is supported.
-    showResults = false; // Whether to show the result of the quiz (grade, etc.).
     gradeOverridden = false; // Whether grade has been overridden.
     gradebookFeedback?: string; // The feedback in the gradebook.
     gradeResult?: string; // Message with the grade.
     overallFeedback?: string; // The feedback for the grade.
     buttonText?: string; // Text to display in the start/continue button.
     preventMessages: string[] = []; // List of messages explaining why the quiz cannot be attempted.
+    preventMessagesAlertType = 'danger'; // Alert type for the prevent messages.
     showStatusSpinner = true; // Whether to show a spinner due to quiz status.
-    gradeMethodReadable?: string; // Grade method in a readable format.
+    gradeMethodTranslatable?: string; // Translation key for the grade method, to be used with the translate pipe.
     showReviewColumn = false; // Whether to show the review column.
     attempts: QuizAttempt[] = []; // List of attempts the user has made.
     bestGrade?: AddonModQuizGetUserBestGradeWSResponse; // Best grade data.
+    gradeToPass?: string; // Grade to pass.
+    hasQuestions = false; // Whether the quiz has questions.
 
     protected fetchContentDefaultError = 'addon.mod_quiz.errorgetquiz'; // Default error to show when loading contents.
     protected syncEventName = ADDON_MOD_QUIZ_AUTO_SYNCED;
@@ -100,13 +112,6 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
     protected hasPlayed = false; // Whether the user has gone to the quiz player (attempted).
     protected candidateQuiz?: AddonModQuizQuizData;
 
-    constructor(
-        protected content?: IonContent,
-        @Optional() courseContentsPage?: CoreCourseContentsPage,
-    ) {
-        super('AddonModQuizIndexComponent', content, courseContentsPage);
-    }
-
     /**
      * @inheritdoc
      */
@@ -118,7 +123,7 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
             ADDON_MOD_QUIZ_ATTEMPT_FINISHED_EVENT,
             (data) => {
                 // Go to review attempt if an attempt in this quiz was finished and synced.
-                if (this.quiz && data.quizId == this.quiz.id) {
+                if (this.quiz && data.quizId === this.quiz.id) {
                     this.autoReview = data;
                 }
             },
@@ -183,7 +188,7 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
         // First get the quiz instance.
         const quiz = await AddonModQuiz.getQuiz(this.courseId, this.module.id);
 
-        this.gradeMethodReadable = AddonModQuiz.getQuizGradeMethod(quiz.grademethod);
+        this.gradeMethodTranslatable = AddonModQuiz.getQuizGradeMethod(quiz.grademethod);
         this.now = Date.now();
         this.dataRetrieved.emit(quiz);
         this.description = quiz.intro || this.description;
@@ -231,8 +236,10 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
         // Get question types in the quiz.
         const types = await AddonModQuiz.getQuizRequiredQtypes(quiz.id, { cmId: this.module.id });
 
+        // For closed quizzes we don't receive the hasquestions value (to be fixed in MDL-84360), so we need to check the types.
+        this.hasQuestions = quiz.hasquestions !== undefined ? quiz.hasquestions !== 0 : types.length > 0;
         this.unsupportedQuestions = AddonModQuiz.getUnsupportedQuestions(types);
-        this.hasSupportedQuestions = !!types.find((type) => type != 'random' && this.unsupportedQuestions.indexOf(type) == -1);
+        this.hasSupportedQuestions = !!types.find((type) => type !== 'random' && this.unsupportedQuestions.indexOf(type) === -1);
 
         await this.getAttempts(quiz, this.quizAccessInfo);
 
@@ -244,6 +251,7 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
      * Get the user attempts in the quiz and the result info.
      *
      * @param quiz Quiz instance.
+     * @param accessInfo Quiz access information.
      */
     protected async getAttempts(
         quiz: AddonModQuizQuizData,
@@ -251,6 +259,10 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
     ): Promise<void> {
         // Always get the best grade because it includes the grade to pass.
         this.bestGrade = await AddonModQuiz.getUserBestGrade(quiz.id, { cmId: this.module.id });
+
+        if (typeof this.bestGrade.gradetopass === 'number') {
+            this.gradeToPass = AddonModQuiz.formatGrade(this.bestGrade.gradetopass, quiz.decimalpoints);
+        }
 
         // Get access information of last attempt (it also works if no attempts made).
         this.attemptAccessInfo = await AddonModQuiz.getAttemptAccessInformation(quiz.id, 0, { cmId: this.module.id });
@@ -268,20 +280,20 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
             this.moreAttempts = !this.attemptAccessInfo.isfinished;
         }
 
-        this.getButtonText(quiz);
+        this.getButtonText();
 
         await this.getResultInfo(quiz);
     }
 
     /**
      * Get the text to show in the button. It also sets restriction messages if needed.
-     *
-     * @param quiz Quiz.
      */
-    protected getButtonText(quiz: AddonModQuizQuizData): void {
+    protected getButtonText(): void {
+        const canOnlyPreview = !!this.quizAccessInfo?.canpreview && !this.quizAccessInfo?.canattempt;
         this.buttonText = '';
+        this.preventMessagesAlertType = canOnlyPreview ? 'warning' : 'danger';
 
-        if (quiz.hasquestions !== 0) {
+        if (this.hasQuestions) {
             if (this.attempts.length && !AddonModQuiz.isAttemptCompleted(this.attempts[0].state)) {
                 // Last attempt is unfinished.
                 if (this.quizAccessInfo?.canattempt) {
@@ -314,7 +326,7 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
         // So far we think a button should be printed, check if they will be allowed to access it.
         this.preventMessages = this.quizAccessInfo?.preventaccessreasons || [];
 
-        if (!this.moreAttempts) {
+        if (!this.moreAttempts && !canOnlyPreview) {
             this.buttonText = '';
         } else if (this.quizAccessInfo?.canattempt && this.preventMessages.length) {
             this.buttonText = '';
@@ -329,9 +341,19 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
      * @param quiz Quiz.
      */
     protected async getResultInfo(quiz: AddonModQuizQuizData): Promise<void> {
-        if (!this.attempts.length || !quiz.showAttemptsGrades || !this.bestGrade?.hasgrade ||
-            this.gradebookData?.grade === undefined) {
-            this.showResults = false;
+        this.overallFeedback = this.bestGrade?.feedback?.feedbacktext;
+
+        if (!this.attempts.length || !quiz.showAttemptsGrades) {
+            this.gradeResult = undefined;
+
+            return;
+        }
+
+        if (!this.bestGrade?.hasgrade || this.gradebookData?.grade === undefined) {
+            this.gradeResult = Translate.instant('core.grades.gradelong', { $a: {
+                grade: Translate.instant('addon.mod_quiz.notyetgraded'),
+                max: quiz.gradeFormatted,
+            } });
 
             return;
         }
@@ -339,26 +361,22 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
         const bestGrade = this.bestGrade.grade;
         const formattedGradebookGrade = AddonModQuiz.formatGrade(this.gradebookData.grade, quiz.decimalpoints);
         const formattedBestGrade = AddonModQuiz.formatGrade(bestGrade, quiz.decimalpoints);
-        let gradeToShow = formattedGradebookGrade; // By default we show the grade in the gradebook.
 
-        this.showResults = true;
-        this.gradeOverridden = formattedGradebookGrade != formattedBestGrade;
+        this.gradeOverridden = formattedGradebookGrade !== formattedBestGrade;
         this.gradebookFeedback = this.gradebookData.feedback;
 
-        if (bestGrade && bestGrade > this.gradebookData.grade && this.gradebookData.grade == quiz.grade) {
-            // The best grade is higher than the max grade for the quiz.
-            // We'll do like Moodle web and show the best grade instead of the gradebook grade.
+        if (bestGrade && bestGrade > this.gradebookData.grade && this.gradebookData.grade === quiz.grade) {
+            // The best grade is higher than the max grade for the quiz. So it's not been overriden.
             this.gradeOverridden = false;
-            gradeToShow = formattedBestGrade;
         }
 
         this.gradeResult = Translate.instant('core.grades.gradelong', { $a: {
-            grade: gradeToShow,
+            grade: formattedGradebookGrade,
             max: quiz.gradeFormatted,
         } });
 
-        if (quiz.showFeedback) {
-            // Get the quiz overall feedback.
+        if (quiz.showFeedback && !('feedback' in this.bestGrade)) {
+            // Get the quiz overall feedback in Moodle 5.1 or older.
             const response = await AddonModQuiz.getFeedbackForGrade(quiz.id, this.gradebookData.grade, {
                 cmId: this.module.id,
             });
@@ -382,6 +400,8 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
 
     /**
      * Go to review an attempt that has just been finished.
+     *
+     * @param attempts List of attempts of the quiz.
      */
     protected async goToAutoReview(attempts: AddonModQuizAttemptWSData[]): Promise<void> {
         if (!this.autoReview) {
@@ -491,7 +511,7 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
             this.checkCompletion();
         }
 
-        if (this.quiz && syncEventData.quizId == this.quiz.id) {
+        if (this.quiz && syncEventData.quizId === this.quiz.id) {
             this.content?.scrollToTop();
 
             return true;
@@ -559,6 +579,9 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
         accessInfo: AddonModQuizGetQuizAccessInformationWSResponse,
         attempts: AddonModQuizAttemptWSData[],
     ): Promise<QuizAttempt[]> {
+        // Don't display not started attempts.
+        attempts = attempts.filter(attempt => attempt.state !== AddonModQuizAttemptStates.NOT_STARTED);
+
         if (!attempts || !attempts.length) {
             // There are no attempts to treat.
             quiz.gradeFormatted = AddonModQuiz.formatGrade(quiz.grade, quiz.decimalpoints);
@@ -601,10 +624,20 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
                 formattedAttempt.cannotReviewMessage = AddonModQuizHelper.getCannotReviewMessage(quiz, attempt, true);
             }
 
-            if (quiz.showFeedback && attempt.state === AddonModQuizAttemptStates.FINISHED &&
+            if ('feedback' in formattedAttempt) {
+                if (formattedAttempt.feedback?.feedbacktext) {
+                    formattedAttempt.additionalData = [
+                        {
+                            id: 'feedback',
+                            title: Translate.instant('addon.mod_quiz.feedback'),
+                            content: formattedAttempt.feedback.feedbacktext,
+                        },
+                    ];
+                }
+            } else if (quiz.showFeedback && attempt.state === AddonModQuizAttemptStates.FINISHED &&
                     options.someoptions.overallfeedback && isSafeNumber(formattedAttempt.rescaledGrade)) {
 
-                // Feedback should be displayed, get the feedback for the grade.
+                // Get the feedback for the grade in Moodle 5.1 or older.
                 const response = await AddonModQuiz.getFeedbackForGrade(quiz.id, formattedAttempt.rescaledGrade, {
                     cmId: quiz.coursemodule,
                 });
@@ -652,6 +685,8 @@ export class AddonModQuizIndexComponent extends CoreCourseModuleMainActivityComp
 
     /**
      * Go to page to review the attempt.
+     *
+     * @param attemptId The ID of the attempt to review.
      */
     async reviewAttempt(attemptId: number): Promise<void> {
         await CoreNavigator.navigateToSitePath(

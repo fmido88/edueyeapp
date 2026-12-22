@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Injectable } from '@angular/core';
-import { CoreEvents } from '@singletons/events';
+import { CoreEvents } from '@static/events';
 import { CoreSites, CoreSitesReadingStrategy } from '@services/sites';
 import { CoreSyncBlockedError } from '@classes/base-sync';
 import {
@@ -39,8 +39,14 @@ import { CoreNetworkError } from '@classes/errors/network-error';
 import { CoreGradesFormattedItem, CoreGradesHelper } from '@features/grades/services/grades-helper';
 import { AddonModAssignSubmissionDelegate } from './submission-delegate';
 import { AddonModAssignFeedbackDelegate } from './feedback-delegate';
-import { ADDON_MOD_ASSIGN_AUTO_SYNCED, ADDON_MOD_ASSIGN_COMPONENT, ADDON_MOD_ASSIGN_MANUAL_SYNCED } from '../constants';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import {
+    ADDON_MOD_ASSIGN_AUTO_SYNCED,
+    ADDON_MOD_ASSIGN_COMPONENT,
+    ADDON_MOD_ASSIGN_COMPONENT_LEGACY,
+    ADDON_MOD_ASSIGN_MANUAL_SYNCED,
+    ADDON_MOD_ASSIGN_MODNAME,
+} from '../constants';
+import { CorePromiseUtils } from '@static/promise-utils';
 
 /**
  * Service to sync assigns.
@@ -48,7 +54,7 @@ import { CorePromiseUtils } from '@singletons/promise-utils';
 @Injectable({ providedIn: 'root' })
 export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvider<AddonModAssignSyncResult> {
 
-    protected componentTranslatableString = 'assign';
+    protected componentTranslatableString = ADDON_MOD_ASSIGN_MODNAME;
 
     constructor() {
         super('AddonModAssignSyncProvider');
@@ -62,7 +68,7 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
      * @returns Sync ID.
      */
     getGradeSyncId(assignId: number, userId: number): string {
-        return 'assignGrade#' + assignId + '#' + userId;
+        return `assignGrade#${assignId}#${userId}`;
     }
 
     /**
@@ -102,7 +108,7 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
      * Try to synchronize all the assignments in a certain site or in all sites.
      *
      * @param siteId Site ID to sync. If not defined, sync all sites.
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
     syncAllAssignments(siteId?: string, force?: boolean): Promise<void> {
@@ -112,7 +118,7 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
     /**
      * Sync all assignments on a site.
      *
-     * @param force Wether to force sync not depending on last execution.
+     * @param force Whether to force sync not depending on last execution.
      * @param siteId Site ID to sync. If not defined, sync all sites.
      * @returns Promise resolved if sync is successful, rejected if sync fails.
      */
@@ -169,12 +175,12 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
 
         // Verify that assign isn't blocked.
         if (CoreSync.isBlocked(ADDON_MOD_ASSIGN_COMPONENT, assignId, siteId)) {
-            this.logger.debug('Cannot sync assign ' + assignId + ' because it is blocked.');
+            this.logger.debug(`Cannot sync assign ${assignId} because it is blocked.`);
 
             throw new CoreSyncBlockedError(Translate.instant('core.errorsyncblocked', { $a: this.componentTranslate }));
         }
 
-        this.logger.debug('Try to sync assign ' + assignId + ' in site ' + siteId);
+        this.logger.debug(`Try to sync assign ${assignId} in site ${siteId}`);
 
         const syncPromise = this.performSyncAssign(assignId, siteId);
 
@@ -191,7 +197,7 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
     protected async performSyncAssign(assignId: number, siteId: string): Promise<AddonModAssignSyncResult> {
         // Sync offline logs.
         await CorePromiseUtils.ignoreErrors(
-            CoreCourseLogHelper.syncActivity(ADDON_MOD_ASSIGN_COMPONENT, assignId, siteId),
+            CoreCourseLogHelper.syncActivity(ADDON_MOD_ASSIGN_COMPONENT_LEGACY, assignId, siteId),
         );
 
         const result: AddonModAssignSyncResult = {
@@ -316,11 +322,11 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
             siteId,
         };
 
-        const status = await AddonModAssign.getSubmissionStatus(assign.id, options);
+        const status = await AddonModAssign.getSubmissionStatus(assign, options);
 
         const submission = AddonModAssign.getSubmissionObjectFromAttempt(assign, status.lastattempt);
 
-        if (submission && submission.timemodified != offlineData.onlinetimemodified) {
+        if (submission && submission.timemodified !== offlineData.onlinetimemodified) {
             // The submission was modified in Moodle, discard the submission.
             this.addOfflineDataDeletedWarning(
                 warnings,
@@ -332,24 +338,28 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
         }
 
         try {
-            if (Object.keys(offlineData.plugindata).length == 0) {
+            // In case no plugin data and no submission statement (true or false) the submission has been removed.
+            if (Object.keys(offlineData.plugindata).length === 0 &&
+                (offlineData.submissionstatement === undefined || offlineData.submissionstatement === null)) {
                 await AddonModAssign.removeSubmissionOnline(assign.id, offlineData.userid, siteId);
             } else {
-                if (submission?.plugins) {
-                    // Prepare plugins data.
-                    await Promise.all(submission.plugins.map((plugin) =>
-                        AddonModAssignSubmissionDelegate.preparePluginSyncData(
-                            assign,
-                            submission,
-                            plugin,
-                            offlineData,
-                            pluginData,
-                            siteId,
-                        )));
-                }
+                if (Object.keys(offlineData.plugindata).length > 0) {
+                    if (submission?.plugins) {
+                        // Prepare plugins data.
+                        await Promise.all(submission.plugins.map((plugin) =>
+                            AddonModAssignSubmissionDelegate.preparePluginSyncData(
+                                assign,
+                                submission,
+                                plugin,
+                                offlineData,
+                                pluginData,
+                                siteId,
+                            )));
+                    }
 
-                // Now save the submission.
-                await AddonModAssign.saveSubmissionOnline(assign.id, pluginData, siteId);
+                    // Now save the submission.
+                    await AddonModAssign.saveSubmissionOnline(assign.id, pluginData, siteId);
+                }
 
                 if (assign.submissiondrafts && offlineData.submitted) {
                     // The user submitted the assign manually. Submit it for grading.
@@ -358,7 +368,7 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
             }
 
             // Submission data sent, update cached data. No need to block the user for this.
-            AddonModAssign.getSubmissionStatus(assign.id, options);
+            AddonModAssign.getSubmissionStatus(assign, options);
         } catch (error) {
             if (!CoreWSError.isWebServiceError(error)) {
                 // Local error, reject.
@@ -442,7 +452,7 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
             ));
         }
 
-        const status = await AddonModAssign.getSubmissionStatus(assign.id, options);
+        const status = await AddonModAssign.getSubmissionStatus(assign, options);
 
         const timemodified = (status.feedback && (status.feedback.gradeddate || status.feedback.grade?.timemodified)) || 0;
 
@@ -503,11 +513,12 @@ export class AddonModAssignSyncProvider extends CoreCourseActivitySyncBaseProvid
             let promises: Promise<void | AddonModAssignGetSubmissionStatusWSResponse>[] = [];
             if (status.feedback && status.feedback.plugins) {
                 promises = status.feedback.plugins.map((plugin) =>
+                    // eslint-disable-next-line @typescript-eslint/no-deprecated
                     AddonModAssignFeedbackDelegate.discardPluginFeedbackData(assign.id, userId, plugin, siteId));
             }
 
             // Update cached data.
-            promises.push(AddonModAssign.getSubmissionStatus(assign.id, options));
+            promises.push(AddonModAssign.getSubmissionStatus(assign, options));
 
             await CorePromiseUtils.allPromises(promises);
         } catch (error) {
@@ -552,7 +563,7 @@ export type AddonModAssignManualSyncData = AddonModAssignAutoSyncData & {
     submitId?: number;
 };
 
-declare module '@singletons/events' {
+declare module '@static/events' {
 
     /**
      * Augment CoreEventsData interface with events specific to this service.

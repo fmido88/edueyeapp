@@ -22,7 +22,7 @@ import { CoreFaIconDirective } from './fa-icon';
 import { CoreFormatTextDirective } from './format-text';
 import { CoreLinkDirective } from './link';
 import { CoreLongPressDirective } from './long-press';
-import { CoreSupressEventsDirective } from './supress-events';
+import { CoreSuppressEventsDirective } from './supress-events';
 import { CoreUserLinkDirective } from './user-link';
 import { CoreAriaButtonClickDirective } from './aria-button';
 import { CoreOnResizeDirective } from './on-resize';
@@ -33,12 +33,11 @@ import { CoreCollapsibleItemDirective } from './collapsible-item';
 import { CoreCollapsibleFooterDirective } from './collapsible-footer';
 import { CoreContentDirective } from './content';
 import { CoreUpdateNonReactiveAttributesDirective } from './update-non-reactive-attributes';
-import { CoreUserTourDirective } from './user-tour';
 import { CoreIonDatetimeDirective } from './datetime';
 import { CoreReadingModeDirective } from './reading-mode';
 
 @NgModule({
-    declarations: [
+    imports: [
         CoreAutoFocusDirective,
         CoreAutoRowsDirective,
         CoreExternalContentDirective,
@@ -47,7 +46,7 @@ import { CoreReadingModeDirective } from './reading-mode';
         CoreFormatTextDirective,
         CoreLinkDirective,
         CoreLongPressDirective,
-        CoreSupressEventsDirective,
+        CoreSuppressEventsDirective,
         CoreUserLinkDirective,
         CoreAriaButtonClickDirective,
         CoreOnResizeDirective,
@@ -58,7 +57,6 @@ import { CoreReadingModeDirective } from './reading-mode';
         CoreCollapsibleFooterDirective,
         CoreContentDirective,
         CoreUpdateNonReactiveAttributesDirective,
-        CoreUserTourDirective,
         CoreIonDatetimeDirective,
         CoreReadingModeDirective,
     ],
@@ -71,7 +69,7 @@ import { CoreReadingModeDirective } from './reading-mode';
         CoreFormatTextDirective,
         CoreLinkDirective,
         CoreLongPressDirective,
-        CoreSupressEventsDirective,
+        CoreSuppressEventsDirective,
         CoreUserLinkDirective,
         CoreAriaButtonClickDirective,
         CoreOnResizeDirective,
@@ -82,7 +80,6 @@ import { CoreReadingModeDirective } from './reading-mode';
         CoreCollapsibleFooterDirective,
         CoreContentDirective,
         CoreUpdateNonReactiveAttributesDirective,
-        CoreUserTourDirective,
         CoreIonDatetimeDirective,
         CoreReadingModeDirective,
     ],

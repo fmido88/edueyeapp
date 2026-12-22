@@ -16,11 +16,11 @@ import { Injectable } from '@angular/core';
 import {
     AddonMessages,
 } from '../messages';
-import { CoreMainMenuHandler, CoreMainMenuHandlerToDisplay } from '@features/mainmenu/services/mainmenu-delegate';
+import { CoreMainMenuHandler, CoreMainMenuPageNavHandlerData } from '@features/mainmenu/services/mainmenu-delegate';
 import { CoreCronHandler } from '@services/cron';
 import { CoreSites } from '@services/sites';
-import { CoreEvents } from '@singletons/events';
-import { CoreUtils } from '@singletons/utils';
+import { CoreEvents } from '@static/events';
+import { CoreUtils } from '@static/utils';
 import {
     CorePushNotificationsNotificationBasicData,
 } from '@features/pushnotifications/services/pushnotifications';
@@ -30,6 +30,8 @@ import {
     ADDON_MESSAGES_UNREAD_CONVERSATION_COUNTS_EVENT,
     ADDON_MESSAGES_CONTACT_REQUESTS_COUNT_EVENT,
     ADDON_MESSAGES_PAGE_NAME,
+    ADDONS_MESSAGES_MENU_FEATURE_NAME,
+    ADDONS_MESSAGES_COMPONENT_NAME,
 } from '@addons/messages/constants';
 import { MAIN_MENU_HANDLER_BADGE_UPDATED_EVENT } from '@features/mainmenu/constants';
 
@@ -39,10 +41,10 @@ import { MAIN_MENU_HANDLER_BADGE_UPDATED_EVENT } from '@features/mainmenu/consta
 @Injectable({ providedIn: 'root' })
 export class AddonMessagesMainMenuHandlerService implements CoreMainMenuHandler, CoreCronHandler {
 
-    name = 'AddonMessages';
+    name = ADDONS_MESSAGES_COMPONENT_NAME;
     priority = 700;
 
-    protected handler: CoreMainMenuHandlerToDisplay = {
+    protected handler: CoreMainMenuPageNavHandlerData = {
         icon: 'fas-comments',
         title: 'addon.messages.messages',
         page: ADDON_MESSAGES_PAGE_NAME,
@@ -112,7 +114,7 @@ export class AddonMessagesMainMenuHandlerService implements CoreMainMenuHandler,
      *
      * @returns Data needed to render the handler.
      */
-    getDisplayData(): CoreMainMenuHandlerToDisplay {
+    getDisplayData(): CoreMainMenuPageNavHandlerData {
         if (this.handler.loading) {
             this.refreshBadge();
         }
@@ -124,10 +126,9 @@ export class AddonMessagesMainMenuHandlerService implements CoreMainMenuHandler,
      * Refreshes badge number.
      *
      * @param siteId Site ID or current Site if undefined.
-     * @param unreadOnly If true only the unread conversations count is refreshed.
      * @returns Resolve when done.
      */
-    async refreshBadge(siteId?: string, unreadOnly?: boolean): Promise<void> {
+    async refreshBadge(siteId?: string): Promise<void> {
         const badgeSiteId = siteId || CoreSites.getCurrentSiteId();
 
         if (!badgeSiteId) {
@@ -141,12 +142,10 @@ export class AddonMessagesMainMenuHandlerService implements CoreMainMenuHandler,
             this.orMore = false;
         }));
 
-        // Refresh the number of contact requests in 3.6+ sites.
-        if (!unreadOnly && AddonMessages.isGroupMessagingEnabled()) {
-            promises.push(AddonMessages.refreshContactRequestsCount(badgeSiteId).catch(() => {
-                this.contactRequestsCount = 0;
-            }));
-        }
+        // Refresh the number of contact requests.
+        promises.push(AddonMessages.refreshContactRequestsCount(badgeSiteId).catch(() => {
+            this.contactRequestsCount = 0;
+        }));
 
         await Promise.all(promises).finally(() => {
             this.updateBadge(badgeSiteId);
@@ -195,11 +194,12 @@ export class AddonMessagesMainMenuHandlerService implements CoreMainMenuHandler,
     async execute(siteId?: string): Promise<void> {
         const site = CoreSites.getCurrentSite();
 
+        const enabled = await this.isEnabled();
         if (
             !CoreSites.isCurrentSite(siteId) ||
             !site ||
-            site.isFeatureDisabled('CoreMainMenuDelegate_AddonMessages') ||
-            !site.canUseAdvancedFeature('messaging')
+            site.isFeatureDisabled(ADDONS_MESSAGES_MENU_FEATURE_NAME) ||
+            !enabled
         ) {
             return;
         }

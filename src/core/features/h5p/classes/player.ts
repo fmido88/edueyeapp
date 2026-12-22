@@ -14,15 +14,15 @@
 
 import { CoreFile } from '@services/file';
 import { CoreSites } from '@services/sites';
-import { CoreUrl } from '@singletons/url';
-import { CoreUtils } from '@singletons/utils';
+import { CoreUrl } from '@static/url';
+import { CoreUtils } from '@static/utils';
 import { CoreH5P } from '../services/h5p';
 import { CoreH5PCore, CoreH5PDisplayOptions, CoreH5PContentData, CoreH5PDependenciesFiles } from './core';
 import { CoreH5PCoreSettings, CoreH5PHelper } from './helper';
 import { CoreH5PStorage } from './storage';
-import { CorePath } from '@singletons/path';
+import { CorePath } from '@static/path';
 import { CoreXAPIIRI } from '@features/xapi/classes/iri';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 
 /**
  * Equivalent to Moodle's H5P player class.
@@ -139,10 +139,10 @@ export class CoreH5PPlayer {
             html += '<script type="text/javascript" src="' + jsUrl + '"></script>';
         });
 
-        html += '<div class="h5p-iframe-wrapper">' +
-                '<iframe id="h5p-iframe-' + id + '" class="h5p-iframe" data-content-id="' + id + '"' +
-                    'style="height:1px; min-width: 100%" src="about:blank"></iframe>' +
-                '</div></body>';
+        html += `<div class="h5p-iframe-wrapper">
+        <iframe id="h5p-iframe-${id}" class="h5p-iframe" data-content-id="${id}"
+            style="height:1px; min-width: 100%" src="about:blank">
+        </iframe></div></body>`;
 
         const fileEntry = await CoreFile.writeFile(indexPath, html);
 
@@ -213,7 +213,7 @@ export class CoreH5PPlayer {
         content: CoreH5PContentData,
         embedType: string,
         siteId?: string,
-    ): Promise<{settings: AssetsSettings; cssRequires: string[]; jsRequires: string[]}> {
+    ): Promise<{ settings: AssetsSettings; cssRequires: string[]; jsRequires: string[] }> {
 
         siteId = siteId || CoreSites.getCurrentSiteId();
 
@@ -254,7 +254,7 @@ export class CoreH5PPlayer {
      * @returns Content identifier.
      */
     protected getContentId(id: number): string {
-        return 'cid-' + id;
+        return `cid-${id}`;
     }
 
     /**
@@ -265,6 +265,7 @@ export class CoreH5PPlayer {
      * @param component Component to send xAPI events to.
      * @param contextId Context ID where the H5P is. Required for tracking.
      * @param siteId The site ID. If not defined, current site.
+     * @param otherOptions Other options like state and save frequency.
      * @returns Promise resolved with the file URL if exists, rejected otherwise.
      */
     async getContentIndexFileUrl(
@@ -334,7 +335,7 @@ export class CoreH5PPlayer {
      * @param params URL params.
      * @returns Display options as object.
      */
-    getDisplayOptionsFromUrlParams(params?: {[name: string]: string}): CoreH5PDisplayOptions {
+    getDisplayOptionsFromUrlParams(params?: { [name: string]: string }): CoreH5PDisplayOptions {
         const displayOptions: CoreH5PDisplayOptions = {};
 
         if (!params) {
@@ -366,18 +367,18 @@ export class CoreH5PPlayer {
             return '';
         }
 
-        return '<iframe src="' + this.getEmbedUrl(siteUrl, h5pUrl) + '" allowfullscreen="allowfullscreen"></iframe>';
+        return `<iframe src="${this.getEmbedUrl(siteUrl, h5pUrl)}" allowfullscreen="allowfullscreen"></iframe>`;
     }
 
     /**
-     * Get the encoded URL for embeding an H5P content.
+     * Get the encoded URL for embedding an H5P content.
      *
      * @param siteUrl The site URL.
      * @param h5pUrl The URL of the .h5p file.
      * @returns The embed URL.
      */
     protected getEmbedUrl(siteUrl: string, h5pUrl: string): string {
-        return CorePath.concatenatePaths(siteUrl, '/h5p/embed.php') + '?url=' + h5pUrl;
+        return `${CorePath.concatenatePaths(siteUrl, '/h5p/embed.php')}?url=${h5pUrl}`;
     }
 
     /**
@@ -386,7 +387,7 @@ export class CoreH5PPlayer {
      * @returns The HTML code with the resize script.
      */
     protected getResizeCode(): string {
-        return '<script src="' + this.getResizerScriptUrl() + '"></script>';
+        return `<script src="${this.getResizerScriptUrl()}"></script>`;
     }
 
     /**
@@ -404,8 +405,8 @@ export class CoreH5PPlayer {
      * @param options Display options.
      * @returns Object with URL params.
      */
-    getUrlParamsFromDisplayOptions(options?: CoreH5PDisplayOptions): {[name: string]: string} {
-        const params: {[name: string]: string} = {};
+    getUrlParamsFromDisplayOptions(options?: CoreH5PDisplayOptions): { [name: string]: string } {
+        const params: { [name: string]: string } = {};
 
         if (!options) {
             return params;

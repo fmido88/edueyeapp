@@ -12,12 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, computed, input, model, output, signal } from '@angular/core';
 import { Translate } from '@singletons';
 import { ModalOptions } from '@ionic/core';
 import { CoreModals } from '@services/overlays/modals';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
-import { toBoolean } from '@/core/transforms/boolean';
+import { CoreBaseModule } from '@/core/base.module';
+import { CoreFaIconDirective } from '@directives/fa-icon';
+import { CoreFormatTextDirective } from '@directives/format-text';
+import { CoreUpdateNonReactiveAttributesDirective } from '@directives/update-non-reactive-attributes';
 
 /**
  * Component that show a combo select button (combobox).
@@ -26,14 +29,14 @@ import { toBoolean } from '@/core/transforms/boolean';
  *
  * Example using modal:
  *
- * <core-combobox interface="modal" (onChange)="selectedChanged($event)" [modalOptions]="modalOptions"
+ * <core-combobox interface="modal" (selectionChange)="selectedChanged($event)" [modalOptions]="modalOptions"
  *      icon="fas-folder" [label]="'core.course.section' | translate">
  *      <span slot="text">selection</span>
  * </core-combobox>
  *
  * Example using popover:
  *
- * <core-combobox [label]="'core.show' | translate" [selection]="selectedFilter" (onChange)="selectedChanged()">
+ * <core-combobox [label]="'core.show' | translate" [selection]="selectedFilter" (selectionChange)="selectedChanged()">
  *      <ion-select-option value="1">1</ion-select-option>
  * </core-combobox>
  */
@@ -44,41 +47,73 @@ import { toBoolean } from '@/core/transforms/boolean';
     providers: [
         {
             provide: NG_VALUE_ACCESSOR,
-            multi:true,
+            multi: true,
             useExisting: CoreComboboxComponent,
         },
     ],
+    imports: [
+        CoreBaseModule,
+        CoreFaIconDirective,
+        CoreUpdateNonReactiveAttributesDirective,
+        CoreFormatTextDirective,
+    ],
 })
-export class CoreComboboxComponent implements ControlValueAccessor {
+export class CoreComboboxComponent<T = unknown> implements ControlValueAccessor {
 
-    @Input() interface: 'popover' | 'modal' = 'popover';
-    @Input() label = Translate.instant('core.show'); // Aria label.
-    @Input({ transform: toBoolean }) disabled = false;
-    @Input() selection = '';
-    @Output() onChange = new EventEmitter<unknown>(); // Will emit an event the value changed.
+    readonly interface = input<'popover' | 'modal'>('popover');
+    readonly label = input(Translate.instant('core.show')); // Aria label.
+    readonly emptySelectionText = input('');
+
+    // When selection is an object, `textKey` specifies which property to show as the visible text in the combobox.
+    readonly textKey = input<string>('text');
 
     // Additional options when interface modal is selected.
-    @Input() icon?: string; // Icon for modal interface.
-    @Input() modalOptions?: ModalOptions; // Will emit an event the value changed.
-    @Input() listboxId = '';
+    readonly icon = input<string>(); // Icon for modal interface.
+    readonly modalOptions = input<ModalOptions>(); // Will emit an event the value changed.
+    readonly listboxId = input<string>('');
 
-    expanded = false;
+    readonly disabled = model(false);
+    // Selection can be a string or an object depending on the interface used.
+    // E.g. when using `interface="modal"` the modal can return complex objects.
+    readonly selection = model<T | undefined | null>(undefined);
 
-    protected touched = false;
-    protected formOnChange?: (value: unknown) => void;
+    /**
+     * @deprecated since 5.1. Use (selectionChange) instead.
+     */
+    readonly onChange = output<T | undefined | null>(); // Will emit an event the value changed.
+
+    readonly selectionText = computed<string>(() => {
+        const selection = this.selection();
+        if (selection === undefined || selection === '' || selection === null) {
+            return this.emptySelectionText();
+        }
+
+        const selectionText = this.textKey() && typeof selection === 'object'
+            ? (selection as Record<string, unknown>)[this.textKey()]
+            : selection;
+
+        return selectionText === undefined || selectionText === null || selectionText === ''
+             ? this.emptySelectionText()
+             : String(selectionText);
+    });
+
+    readonly expanded = signal(false);
+
+    protected readonly touched = signal(false);
+    protected formOnChange?: (value: T | undefined | null) => void;
     protected formOnTouched?: () => void;
 
     /**
      * @inheritdoc
      */
-    writeValue(selection: string): void {
-        this.selection = selection;
+    writeValue(selection: T | undefined | null): void {
+        this.selection.set(selection);
     }
 
     /**
      * @inheritdoc
      */
-    registerOnChange(onChange: (value: unknown) => void): void {
+    registerOnChange(onChange: (value: T | undefined | null) => void): void {
         this.formOnChange = onChange;
     }
 
@@ -93,7 +128,7 @@ export class CoreComboboxComponent implements ControlValueAccessor {
      * @inheritdoc
      */
     setDisabledState(disabled: boolean): void {
-        this.disabled = disabled;
+        this.disabled.set(disabled);
     }
 
     /**
@@ -101,33 +136,34 @@ export class CoreComboboxComponent implements ControlValueAccessor {
      *
      * @param selection Selected value.
      */
-    onValueChanged(selection: unknown): void {
+    onValueChanged(selection: T | undefined | null): void {
         this.touch();
-        this.onChange.emit(selection);
+        this.onChange.emit(selection); // eslint-disable-line @typescript-eslint/no-deprecated
         this.formOnChange?.(selection);
     }
 
     /**
      * Shows combobox modal.
-     *
-     * @returns Promise resolved when done.
      */
     async openModal(): Promise<void> {
         this.touch();
 
-        if (this.expanded || !this.modalOptions) {
+        const modalOptions = this.modalOptions();
+        if (this.expanded() || !modalOptions) {
             return;
         }
-        this.expanded = true;
 
-        if (this.listboxId) {
-            this.modalOptions.id = this.listboxId;
-        }
+        this.expanded.set(true);
 
-        const data = await CoreModals.openModal(this.modalOptions);
-        this.expanded = false;
+        const data = await CoreModals.openModal<T>({
+            ...modalOptions,
+            id: this.listboxId() || modalOptions.id,
+        });
+        this.expanded.set(false);
 
-        if (data) {
+        // Undefined is considered as cancelled.
+        if (data !== undefined) {
+            this.selection.set(data);
             this.onValueChanged(data);
         }
     }
@@ -136,11 +172,11 @@ export class CoreComboboxComponent implements ControlValueAccessor {
      * Mark as touched.
      */
     protected touch(): void {
-        if (this.touched) {
+        if (this.touched()) {
             return;
         }
 
-        this.touched = true;
+        this.touched.set(true);
         this.formOnTouched?.();
     }
 

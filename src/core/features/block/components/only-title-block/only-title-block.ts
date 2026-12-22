@@ -15,6 +15,7 @@
 import { OnInit, Component } from '@angular/core';
 import { CoreBlockBaseComponent } from '../../classes/base-block-component';
 import { CoreNavigator } from '@services/navigator';
+import { CoreSharedModule } from '@/core/shared.module';
 
 /**
  * Component to render blocks with only a title and link.
@@ -23,20 +24,19 @@ import { CoreNavigator } from '@services/navigator';
     selector: 'core-block-only-title',
     templateUrl: 'core-block-only-title.html',
     styleUrl: 'only-title-block.scss',
+    imports: [
+        CoreSharedModule,
+    ],
 })
 export class CoreBlockOnlyTitleComponent extends CoreBlockBaseComponent implements OnInit {
-
-    constructor() {
-        super('CoreBlockOnlyTitleComponent');
-    }
 
     /**
      * @inheritdoc
      */
     async ngOnInit(): Promise<void> {
-        await super.ngOnInit();
+        this.fetchContentDefaultError = `Error getting block data: ${this.block.contents?.title ?? this.title}`;
 
-        this.fetchContentDefaultError = `Error getting ${this.block.contents?.title} data.`;
+        await super.ngOnInit();
     }
 
     /**

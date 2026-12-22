@@ -18,7 +18,7 @@ import { CoreSitePlugins, CoreSitePluginsCourseModuleHandlerData } from '@featur
 import { CoreFilepool } from '@services/filepool';
 import { CoreFileSizeSum } from '@services/plugin-file-delegate';
 import { CoreSites } from '@services/sites';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 
 /**
  * Handler to prefetch a module site plugin.
@@ -43,7 +43,7 @@ export class CoreSitePluginsModulePrefetchHandler extends CoreCourseActivityPref
         if (handlerSchema.updatesnames) {
             try {
                 this.updatesNames = new RegExp(handlerSchema.updatesnames);
-            } catch (ex) {
+            } catch {
                 // Ignore errors.
             }
         }

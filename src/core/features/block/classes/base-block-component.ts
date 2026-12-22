@@ -12,15 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { OnInit, Input, Component, Optional, Inject, OnChanges, SimpleChanges } from '@angular/core';
-import { CoreLogger } from '@singletons/logger';
-import { CoreArray } from '@singletons/array';
-import { CoreText } from '@singletons/text';
+import { OnInit, Input, Component, OnChanges, SimpleChanges } from '@angular/core';
+import { CoreLogger } from '@static/logger';
+import { CoreArray } from '@static/array';
+import { CoreText } from '@static/text';
 import { CoreCourseBlock } from '../../course/services/course';
 import { Params } from '@angular/router';
 import { ContextLevel } from '@/core/constants';
 import { CoreNavigationOptions } from '@services/navigator';
-import { AsyncDirective } from '@classes/async-directive';
+import type { AsyncDirective } from '@coretypes/async-directive';
+import type { ReloadableComponent } from '@coretypes/reloadable-component';
 import { CorePromisedValue } from '@classes/promised-value';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { Translate } from '@singletons';
@@ -31,7 +32,7 @@ import { Translate } from '@singletons';
 @Component({
     template: '',
 })
-export abstract class CoreBlockBaseComponent implements OnInit, OnChanges, ICoreBlockComponent, AsyncDirective {
+export abstract class CoreBlockBaseComponent implements OnInit, OnChanges, ReloadableComponent, AsyncDirective {
 
     @Input({ required: true }) title!: string; // The block title.
     @Input({ required: true }) block!: CoreCourseBlock; // The block to render.
@@ -47,7 +48,9 @@ export abstract class CoreBlockBaseComponent implements OnInit, OnChanges, ICore
 
     protected logger: CoreLogger;
 
-    constructor(@Optional() @Inject('') loggerName: string = 'AddonBlockComponent') {
+    constructor() {
+        const loggerName = this.constructor.name ?? 'AddonBlockComponent';
+
         this.logger = CoreLogger.getInstance(loggerName);
     }
 
@@ -55,6 +58,10 @@ export abstract class CoreBlockBaseComponent implements OnInit, OnChanges, ICore
      * @inheritdoc
      */
     async ngOnInit(): Promise<void> {
+        if (!this.fetchContentDefaultError) {
+            this.fetchContentDefaultError = `Error getting block data: ${this.title}`;
+        }
+
         await this.loadContent();
     }
 
@@ -86,7 +93,6 @@ export abstract class CoreBlockBaseComponent implements OnInit, OnChanges, ICore
      * Perform the refresh content function.
      *
      * @param showLoading Whether to show loading.
-     * @returns Resolved when done.
      */
     protected async refreshContent(showLoading?: boolean): Promise<void> {
         if (showLoading) {
@@ -132,8 +138,6 @@ export abstract class CoreBlockBaseComponent implements OnInit, OnChanges, ICore
 
     /**
      * Download the component contents.
-     *
-     * @returns Promise resolved when done.
      */
     protected async fetchContent(): Promise<void> {
         return;
@@ -141,8 +145,6 @@ export abstract class CoreBlockBaseComponent implements OnInit, OnChanges, ICore
 
     /**
      * Reload content without invalidating data.
-     *
-     * @returns Promise resolved when done.
      */
     async reloadContent(): Promise<void> {
         if (!this.loaded) {
@@ -160,17 +162,5 @@ export abstract class CoreBlockBaseComponent implements OnInit, OnChanges, ICore
     async ready(): Promise<void> {
         return await this.onReadyPromise;
     }
-
-}
-
-/**
- * Interface for block components.
- */
-export interface ICoreBlockComponent {
-
-    /**
-     * Perform the invalidate content function.
-     */
-    invalidateContent(): Promise<void>;
 
 }

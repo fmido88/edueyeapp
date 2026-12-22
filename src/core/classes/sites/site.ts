@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { InAppBrowserObject, InAppBrowserOptions } from '@awesome-cordova-plugins/in-app-browser';
+import { InAppBrowserObject, InAppBrowserOptions } from '@awesome-cordova-plugins/in-app-browser/ngx';
 
 import { CoreNetwork } from '@services/network';
 import { CoreDB } from '@services/db';
-import { CoreEventData, CoreEvents } from '@singletons/events';
+import { CoreEventData, CoreEvents } from '@static/events';
 import { CoreFile } from '@services/file';
 import {
     CoreWS,
@@ -24,13 +24,13 @@ import {
     CoreWSExternalWarning,
     CoreWSUploadFileResult,
 } from '@services/ws';
-import { CoreTimeUtils } from '@services/utils/time';
-import { CoreUrl } from '@singletons/url';
-import { CoreOpener, CoreOpenerOpenInBrowserOptions } from '@singletons/opener';
-import { CoreConstants } from '@/core/constants';
+import { CoreTime } from '@static/time';
+import { CoreUrl } from '@static/url';
+import { CoreOpener, CoreOpenerOpenInBrowserOptions } from '@static/opener';
+import { CoreConstants, CoreTimeConstants } from '@/core/constants';
 import { SQLiteDB } from '@classes/sqlitedb';
 import { CoreError } from '@classes/errors/error';
-import { CoreLogger } from '@singletons/logger';
+import { CoreLogger } from '@static/logger';
 import { Translate } from '@singletons';
 import { CoreIonLoadingElement } from '../ion-loading';
 import { CoreSites, CoreSitesReadingStrategy } from '@services/sites';
@@ -54,7 +54,7 @@ import { CoreAuthenticatedSite, CoreAuthenticatedSiteOptionalData, CoreSiteWSPre
 import { firstValueFrom } from 'rxjs';
 import { CorePlatform } from '@services/platform';
 import { CoreLoadings } from '@services/overlays/loadings';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { CoreAlerts } from '@services/overlays/alerts';
 
 /**
@@ -120,7 +120,7 @@ export class CoreSite extends CoreAuthenticatedSite {
         this.setInfo(otherData.info);
         this.calculateOfflineDisabled();
 
-        this.db = CoreDB.getDB('Site-' + this.id);
+        this.db = CoreDB.getDB(`Site-${this.id}`);
     }
 
     /**
@@ -256,7 +256,7 @@ export class CoreSite extends CoreAuthenticatedSite {
                 jsInitialValue: 0,
             },
             {
-                sql: 'WHERE component = ?' + extraClause,
+                sql: `WHERE component = ?${extraClause}`,
                 sqlParams: params,
                 js: record => record.component === component && (params.length === 1 || record.componentId === componentId),
             },
@@ -321,7 +321,7 @@ export class CoreSite extends CoreAuthenticatedSite {
      * @inheritdoc
      */
     async invalidateWsCache(): Promise<void> {
-        this.logger.debug('Invalidate all the cache for site: ' + this.id);
+        this.logger.debug(`Invalidate all the cache for site: ${this.id}`);
 
         try {
             await this.cacheTable.update({ expirationTime: 0 });
@@ -338,7 +338,7 @@ export class CoreSite extends CoreAuthenticatedSite {
             return;
         }
 
-        this.logger.debug('Invalidate cache for key: ' + key);
+        this.logger.debug(`Invalidate cache for key: ${key}`);
 
         await this.cacheTable.update({ expirationTime: 0 }, { key });
     }
@@ -351,11 +351,11 @@ export class CoreSite extends CoreAuthenticatedSite {
             return;
         }
 
-        this.logger.debug('Invalidate cache for key starting with: ' + key);
+        this.logger.debug(`Invalidate cache for key starting with: ${key}`);
 
         await this.cacheTable.updateWhere({ expirationTime: 0 }, {
             sql: 'key LIKE ?',
-            sqlParams: [key + '%'],
+            sqlParams: [`${key}%`],
             js: record => !!record.key?.startsWith(key),
         });
     }
@@ -392,14 +392,14 @@ export class CoreSite extends CoreAuthenticatedSite {
      * Deletes site's DB.
      */
     async deleteDB(): Promise<void> {
-        await CoreDB.deleteDB('Site-' + this.id);
+        await CoreDB.deleteDB(`Site-${this.id}`);
     }
 
     /**
      * Deletes site's folder.
      */
     async deleteFolder(): Promise<void> {
-        if (!CoreFile.isAvailable() || !this.id) {
+        if (!this.id) {
             return;
         }
 
@@ -415,7 +415,7 @@ export class CoreSite extends CoreAuthenticatedSite {
      * @returns Promise resolved with the site space usage (size).
      */
     async getSpaceUsage(): Promise<number> {
-        if (CoreFile.isAvailable() && this.id) {
+        if (this.id) {
             const siteFolderPath = CoreFile.getSiteFolder(this.id);
 
             return CoreFile.getDirectorySize(siteFolderPath).catch(() => 0);
@@ -550,10 +550,28 @@ export class CoreSite extends CoreAuthenticatedSite {
      */
     getConfig(name?: undefined, ignoreCache?: boolean): Promise<CoreSiteConfig>;
     getConfig(name: string, ignoreCache?: boolean): Promise<string>;
-    getConfig(name?: string, ignoreCache?: boolean): Promise<string | CoreSiteConfig> {
-        return firstValueFrom(
+    async getConfig(name?: string, ignoreCache?: boolean): Promise<string | CoreSiteConfig> {
+        return await firstValueFrom(
             this.getConfigObservable(<string> name, ignoreCache ? CoreSitesReadingStrategy.ONLY_NETWORK : undefined),
         );
+    }
+
+    /**
+     * Get a boolean config of this site.
+     *
+     * @param name Name of the setting to get.
+     * @param ignoreCache True if it should ignore cached data.
+     * @param defaultValue Default value to return if the config is not found or there's an error.
+     * @returns Promise resolved with the config value.
+     */
+    async getBooleanConfig(name: string, ignoreCache?: boolean, defaultValue = false): Promise<boolean> {
+        try {
+            const value = await this.getConfig(name, ignoreCache);
+
+            return value === '1';
+        } catch {
+            return defaultValue;
+        }
     }
 
     /**
@@ -576,12 +594,12 @@ export class CoreSite extends CoreAuthenticatedSite {
             if (name) {
                 // Return the requested setting.
                 for (const x in config.settings) {
-                    if (config.settings[x].name == name) {
+                    if (config.settings[x].name === name) {
                         return String(config.settings[x].value);
                     }
                 }
 
-                throw new CoreError('Site config not found: ' + name);
+                throw new CoreError(`Site config not found: ${name}`);
             } else {
                 // Return all settings in the same array.
                 const settings: CoreSiteConfig = {};
@@ -670,7 +688,7 @@ export class CoreSite extends CoreAuthenticatedSite {
      * @param showModal Whether to show a loading modal.
      * @returns Promise resolved with the converted URL.
      */
-    async getAutoLoginUrl(url: string, showModal: boolean = true): Promise<string> {
+    async getAutoLoginUrl(url: string, showModal = true): Promise<string> {
         if (!this.privateToken) {
             // No private token, don't change the URL.
             return url;
@@ -681,10 +699,15 @@ export class CoreSite extends CoreAuthenticatedSite {
             return url;
         }
 
+        if (CoreUrl.isTokenPluginFileUrl(url) || CoreUrl.isRefererScriptUrl(url, this.siteUrl)) {
+            // URL doesn't need login or it already has a different login system.
+            return url;
+        }
+
         if (this.lastAutoLogin > 0) {
             const timeBetweenRequests = await this.getAutoLoginMinTimeBetweenRequests();
 
-            if (CoreTimeUtils.timestamp() - this.lastAutoLogin < timeBetweenRequests) {
+            if (CoreTime.timestamp() - this.lastAutoLogin < timeBetweenRequests) {
                 // Not enough time has passed since last auto login.
                 return url;
             }
@@ -709,10 +732,10 @@ export class CoreSite extends CoreAuthenticatedSite {
                 return url;
             }
 
-            this.lastAutoLogin = CoreTimeUtils.timestamp();
+            this.lastAutoLogin = CoreTime.timestamp();
 
             return data.autologinurl + '?userid=' + userId + '&key=' + data.key + '&urltogo=' + encodeURIComponent(url);
-        } catch (error) {
+        } catch {
             // Couldn't get autologin key, return the same URL.
             return url;
         } finally {
@@ -879,7 +902,7 @@ export class CoreSite extends CoreAuthenticatedSite {
     async getAutoLoginMinTimeBetweenRequests(): Promise<number> {
         const timeBetweenRequests = await CorePromiseUtils.ignoreErrors(
             this.getConfig('tool_mobile_autologinmintimebetweenreq'),
-            CoreConstants.SECONDS_MINUTE * 6,
+            CoreTimeConstants.SECONDS_MINUTE * 6,
         );
 
         return Number(timeBetweenRequests);
@@ -893,6 +916,39 @@ export class CoreSite extends CoreAuthenticatedSite {
      */
     getLastAutoLoginTime(): number {
         return this.lastAutoLogin;
+    }
+
+    /**
+     * Given a URL, fix it to use a redirect script that will add the referer if possible.
+     *
+     * @param url URL to fix.
+     * @returns Fixed URL or original URL if no need to fix it.
+     */
+    fixRefererForUrl(url: string): string {
+        if (!this.isVersionGreaterEqualThan('5.2')) {
+            // The referer script was added in Moodle 5.2. If the site is older, referer cannot be fixed.
+            return url;
+        }
+
+        return CoreUrl.toRefererScriptUrl(url, this.siteUrl);
+    }
+
+    /**
+     * Get URLs of scripts that are allowed in the user generated content.
+     *
+     * @returns List of allowed script URLs.
+     */
+    getContentAllowedScriptUrls(): string[] {
+        if (!this.isVersionGreaterEqualThan('5.2')) {
+            return [];
+        }
+
+        const allowedScriptsConfig = this.getStoredConfig('tool_mobile_scriptallowlist');
+        if (!allowedScriptsConfig) {
+            return [];
+        }
+
+        return allowedScriptsConfig.split(/(?:\r\n|\r|\n)/).map((url) => url.trim()).filter(url => !!url);
     }
 
 }
@@ -924,6 +980,9 @@ export type CoreSiteConfig = Record<string, string> & {
     supportavailability?: string; // String representation of CoreSiteConfigSupportAvailability.
     searchbanner?: string; // Search banner text.
     searchbannerenable?: string; // Whether search banner is enabled.
+    enabledashboard?: string; // Whether dashboard is enabled.
+    enablemyhome?: string; // @since 5.2. Whether my home is enabled.
+    enablemycourses?: string; // @since 5.2. Whether my courses is enabled.
 };
 
 /**

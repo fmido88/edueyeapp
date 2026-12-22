@@ -13,13 +13,13 @@
 // limitations under the License.
 
 import { CoreSharedModule } from '@/core/shared.module';
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { FormGroup, FormBuilder, Validators } from '@angular/forms';
 import { CoreDataPrivacy } from '@features/dataprivacy/services/dataprivacy';
 import { CoreUser } from '@features/user/services/user';
 import { CoreSites } from '@services/sites';
 import { CoreToasts, ToastDuration } from '@services/overlays/toasts';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 
 import { ModalController } from '@singletons';
 import { CoreLoadings } from '@services/overlays/loadings';
@@ -31,11 +31,9 @@ import { CoreAlerts } from '@services/overlays/alerts';
 @Component({
     selector: 'core-data-privacy-contact-dpo',
     templateUrl: 'contactdpo.html',
-    standalone: true,
     imports: [
         CoreSharedModule,
     ],
-
 })
 export class CoreDataPrivacyContactDPOComponent implements OnInit {
 
@@ -45,9 +43,9 @@ export class CoreDataPrivacyContactDPOComponent implements OnInit {
     // Form variables.
     form: FormGroup;
 
-    constructor(
-        protected fb: FormBuilder,
-    ) {
+    protected fb = inject(FormBuilder);
+
+    constructor() {
         this.form = new FormGroup({});
 
         // Initialize form variables.
@@ -71,6 +69,8 @@ export class CoreDataPrivacyContactDPOComponent implements OnInit {
 
     /**
      * Sends the message.
+     *
+     * @param event Event.
      */
     async send(event: Event): Promise<void> {
         event.preventDefault();

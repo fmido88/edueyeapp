@@ -13,29 +13,31 @@
 // limitations under the License.
 
 import { Injectable } from '@angular/core';
-import { InAppBrowserObject } from '@awesome-cordova-plugins/in-app-browser';
+import { InAppBrowserObject } from '@awesome-cordova-plugins/in-app-browser/ngx';
 import { FileEntry } from '@awesome-cordova-plugins/file/ngx';
-import { CoreFileUtils } from '@singletons/file-utils';
-import { CoreRedirects } from '@singletons/redirects';
-import { CoreMimetypeUtils } from '@services/utils/mimetype';
+import { CoreFileUtils } from '@static/file-utils';
+import { CoreRedirects } from '@static/redirects';
+import { CoreMimetype } from '@static/mimetype';
 import { makeSingleton } from '@singletons';
 import { CoreFileEntry } from '@services/file-helper';
 import { CoreCancellablePromise } from '@classes/cancellable-promise';
-import { CoreArray } from '@singletons/array';
-import { CoreText } from '@singletons/text';
-import { CoreWait, CoreWaitOptions } from '@singletons/wait';
+import { CoreArray } from '@static/array';
+import { CoreText } from '@static/text';
+import { CoreWait, CoreWaitOptions } from '@static/wait';
 import { CoreQRScan } from '@services/qrscan';
 import { CoreErrorHelper } from '@services/error-helper';
-import { CorePromiseUtils, OrderedPromiseData } from '@singletons/promise-utils';
-import { CoreOpener, CoreOpenerOpenFileOptions, CoreOpenerOpenInBrowserOptions } from '@singletons/opener';
-import { CoreCountries, CoreCountry } from '@singletons/countries';
-import { CoreObject } from '@singletons/object';
+import { CorePromiseUtils, OrderedPromiseData } from '@static/promise-utils';
+import { CoreOpener, CoreOpenerOpenFileOptions, CoreOpenerOpenInBrowserOptions } from '@static/opener';
+import { CoreCountries, CoreCountry } from '@static/countries';
+import { CoreObject } from '@static/object';
 import { CoreSites } from '@services/sites';
-import { CoreMenuItem, CoreUtils as CoreUtilsSingleton, TreeNode } from '@singletons/utils';
+import { CoreMenuItem, CoreUtils as CoreUtilsSingleton, TreeNode } from '@static/utils';
 import { CoreWSError } from '@classes/errors/wserror';
 
-/*
+/**
  * "Utils" service with helper functions.
+ *
+ * @deprecated since 5.0. See deprecation notice of each for help.
  */
 @Injectable({ providedIn: 'root' })
 export class CoreUtilsProvider {
@@ -137,9 +139,9 @@ export class CoreUtilsProvider {
     basicLeftCompare(
         itemA: any, // eslint-disable-line @typescript-eslint/no-explicit-any
         itemB: any, // eslint-disable-line @typescript-eslint/no-explicit-any
-        maxLevels: number = 0,
-        level: number = 0,
-        undefinedIsNull: boolean = true,
+        maxLevels = 0,
+        level = 0,
+        undefinedIsNull = true,
     ): boolean {
         return CoreObject.basicLeftCompare(itemA, itemB, maxLevels, level, undefinedIsNull);
     }
@@ -170,7 +172,7 @@ export class CoreUtilsProvider {
      * @returns IAB instance, undefined if not open.
      * @deprecated since 5.0. Use CoreOpener.getInAppBrowserInstance instead.
      */
-    getInAppBrowserInstance(): InAppBrowserObject | undefined  {
+    getInAppBrowserInstance(): InAppBrowserObject | undefined {
         return CoreOpener.getInAppBrowserInstance();
     }
 
@@ -192,26 +194,8 @@ export class CoreUtilsProvider {
      * @returns Cloned variable.
      * @deprecated since 5.0. Use CoreUtils.clone instead.
      */
-    clone<T>(source: T, level: number = 0): T {
+    clone<T>(source: T, level = 0): T {
         return CoreUtilsSingleton.clone(source, level);
-    }
-
-    /**
-     * Copy properties from one object to another.
-     *
-     * @param from Object to copy the properties from.
-     * @param to Object where to store the properties.
-     * @param clone Whether the properties should be cloned (so they are different instances).
-     * @deprecated since 4.4. Not used anymore.
-     */
-    copyProperties(from: Record<string, unknown>, to: Record<string, unknown>, clone: boolean = true): void {
-        for (const name in from) {
-            if (clone) {
-                to[name] = CoreUtilsSingleton.clone(from[name]);
-            } else {
-                to[name] = from[name];
-            }
-        }
     }
 
     /**
@@ -224,30 +208,6 @@ export class CoreUtilsProvider {
      */
     async copyToClipboard(text: string): Promise<void> {
         return CoreText.copyToClipboard(text);
-    }
-
-    /**
-     * Empties an array without losing its reference.
-     *
-     * @param array Array to empty.
-     * @deprecated since 4.4. Not used anymore.
-     */
-    emptyArray(array: unknown[]): void {
-        array.length = 0; // Empty array without losing its reference.
-    }
-
-    /**
-     * Removes all properties from an object without losing its reference.
-     *
-     * @param object Object to remove the properties.
-     * @deprecated since 4.4. Not used anymore.
-     */
-    emptyObject(object: Record<string, unknown>): void {
-        for (const key in object) {
-            if (Object.prototype.hasOwnProperty.call(object, key)) {
-                delete object[key];
-            }
-        }
     }
 
     /**
@@ -275,18 +235,6 @@ export class CoreUtilsProvider {
     }
 
     /**
-     * Given an array of strings, return only the ones that match a regular expression.
-     *
-     * @param array Array to filter.
-     * @param regex RegExp to apply to each string.
-     * @returns Filtered array.
-     * @deprecated since 4.4. Use CoreArray.filterByRegexp instead.
-     */
-    filterByRegexp(array: string[], regex: RegExp): string[] {
-        return CoreArray.filterByRegexp(array, regex);
-    }
-
-    /**
      * Filter the list of site IDs based on a isEnabled function.
      *
      * @param siteIds Site IDs to filter.
@@ -294,6 +242,7 @@ export class CoreUtilsProvider {
      *                    after 'checkAll'.
      * @param checkAll True if it should check all the sites, false if it should check only 1 and treat them all
      *                 depending on this result.
+     * @param args Params to pass to isEnabledFn after the siteId.
      * @returns Promise resolved with the list of enabled sites.
      * @deprecated since 5.0. Use CoreSites.filterEnabledSites instead.
      */
@@ -333,10 +282,10 @@ export class CoreUtilsProvider {
      */
     formatTree<T>(
         list: T[],
-        parentFieldName: string = 'parent',
-        idFieldName: string = 'id',
-        rootParentId: number = 0,
-        maxDepth: number = 5,
+        parentFieldName = 'parent',
+        idFieldName = 'id',
+        rootParentId = 0,
+        maxDepth = 5,
     ): TreeNode<T>[] {
         return CoreUtilsSingleton.formatTree(list, parentFieldName, idFieldName, rootParentId, maxDepth);
     }
@@ -379,10 +328,10 @@ export class CoreUtilsProvider {
      *
      * @param url The URL of the file.
      * @returns Promise resolved with the mimetype.
-     * @deprecated since 5.0. Use CoreMimetypeUtils.getMimeTypeFromUrl instead.
+     * @deprecated since 5.0. Use CoreMimetype.getMimeTypeFromUrl instead.
      */
     async getMimeTypeFromUrl(url: string): Promise<string> {
-        return CoreMimetypeUtils.getMimeTypeFromUrl(url);
+        return CoreMimetype.getMimeTypeFromUrl(url);
     }
 
     /**
@@ -438,18 +387,6 @@ export class CoreUtilsProvider {
      */
     hasRepeatedFilenames(files: CoreFileEntry[]): string | false {
         return CoreFileUtils.hasRepeatedFilenames(files);
-    }
-
-    /**
-     * Gets the index of the first string that matches a regular expression.
-     *
-     * @param array Array to search.
-     * @param regex RegExp to apply to each string.
-     * @returns Index of the first string that matches the RegExp. -1 if not found.
-     * @deprecated since 4.4. Use CoreArray.indexOfRegexp instead.
-     */
-    indexOfRegexp(array: string[], regex: RegExp): number {
-        return CoreArray.indexOfRegexp(array, regex);
     }
 
     /**
@@ -514,7 +451,7 @@ export class CoreUtilsProvider {
     makeMenuFromList<T>(
         list: string,
         defaultLabel?: string,
-        separator: string = ',',
+        separator = ',',
         defaultValue?: T,
     ): CoreMenuItem<T>[] {
         return CoreUtilsSingleton.makeMenuFromList(list, defaultLabel, separator, defaultValue);
@@ -538,7 +475,7 @@ export class CoreUtilsProvider {
      *
      * @param value Value to check.
      * @returns True if not null and not undefined.
-     * @deprecated since 5.0. Use ?? instead.
+     * @deprecated since 5.0. Will be removed in future versions.
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     notNullOrUndefined(value: any): boolean {
@@ -617,8 +554,8 @@ export class CoreUtilsProvider {
      * @deprecated since 5.0. Use CoreObject.toArrayOfObjects instead.
      */
     objectToArrayOfObjects<
-        A extends Record<string,unknown> = Record<string, unknown>,
-        O extends Record<string, unknown> = Record<string, unknown>
+        A extends Record<string, unknown> = Record<string, unknown>,
+        O extends Record<string, unknown> = Record<string, unknown>,
     >(
         obj: O,
         keyName: string,
@@ -645,7 +582,7 @@ export class CoreUtilsProvider {
         keyName: string,
         valueName: string,
         keyPrefix?: string,
-    ): {[name: string]: T} {
+    ): { [name: string]: T } {
         return CoreObject.toKeyValueMap(objects, keyName, valueName, keyPrefix);
     }
 
@@ -657,7 +594,7 @@ export class CoreUtilsProvider {
      * @returns GET params.
      * @deprecated since 5.0. Use CoreObject.toGetParams instead.
      */
-    objectToGetParams(object: Record<string, unknown>, removeEmpty: boolean = true): string {
+    objectToGetParams(object: Record<string, unknown>, removeEmpty = true): string {
         return CoreObject.toGetParams(object, removeEmpty);
     }
 
@@ -788,18 +725,6 @@ export class CoreUtilsProvider {
     }
 
     /**
-     * Return an array without duplicate values.
-     *
-     * @param array The array to treat.
-     * @param [key] Key of the property that must be unique. If not specified, the whole entry.
-     * @returns Array without duplicate values.
-     * @deprecated since 4.4. Use CoreArray.unique instead.
-     */
-    uniqueArray<T>(array: T[], key?: string): T[] {
-        return CoreArray.unique(array, key);
-    }
-
-    /**
      * Debounce a function so consecutive calls are ignored until a certain time has passed since the last call.
      *
      * @param fn Function to debounce.
@@ -880,7 +805,7 @@ export class CoreUtilsProvider {
     async ignoreErrors<Result>(promise?: Promise<Result>): Promise<Result | undefined>;
     async ignoreErrors<Result, Fallback>(promise: Promise<Result>, fallback: Fallback): Promise<Result | Fallback>;
     async ignoreErrors<Result, Fallback>(promise?: Promise<Result>, fallback?: Fallback): Promise<Result | Fallback | undefined> {
-        if(promise) {
+        if (promise) {
             return CorePromiseUtils.ignoreErrors(promise, fallback);
         }
 
@@ -944,12 +869,8 @@ export class CoreUtilsProvider {
     }
 
 }
-
-export const CoreUtils = makeSingleton(CoreUtilsProvider);
-
 /**
- * Options for waiting.
- *
- * @deprecated since 4.5. Use CoreWaitOptions instead.
+ * @deprecated since 5.0. Use CoreUtils on singleton instead.
  */
-export type CoreUtilsWaitOptions = CoreWaitOptions;
+// eslint-disable-next-line @typescript-eslint/no-deprecated
+export const CoreUtils = makeSingleton(CoreUtilsProvider);

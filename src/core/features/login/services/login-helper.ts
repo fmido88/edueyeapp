@@ -14,26 +14,25 @@
 
 import { Injectable, SecurityContext } from '@angular/core';
 import { Params } from '@angular/router';
-import { Md5 } from 'ts-md5/dist/md5';
-
+import { Md5 } from 'ts-md5';
 import { CoreApp, CoreStoreConfig } from '@services/app';
 import { CoreConfig } from '@services/config';
-import { CoreEvents, CoreEventSessionExpiredData, CoreEventSiteData } from '@singletons/events';
+import { CoreEvents, CoreEventSessionExpiredData, CoreEventSiteData } from '@static/events';
 import { CoreSites, CoreLoginSiteInfo, CoreSiteBasicInfo } from '@services/sites';
-import { CoreWS, CoreWSExternalWarning } from '@services/ws';
-import { CoreText } from '@singletons/text';
-import { CoreObject } from '@singletons/object';
-import { CoreConstants } from '@/core/constants';
+import { CoreWSExternalWarning } from '@services/ws';
+import { CoreText } from '@static/text';
+import { CoreObject } from '@static/object';
+import { CoreConstants, CoreTimeConstants } from '@/core/constants';
 import { CoreSite } from '@classes/sites/site';
 import { CoreError, CoreErrorDebug } from '@classes/errors/error';
 import { CoreWSError } from '@classes/errors/wserror';
 import { DomSanitizer, makeSingleton, Translate } from '@singletons';
-import { CoreLogger } from '@singletons/logger';
-import { CoreUrl, CoreUrlParams } from '@singletons/url';
+import { CoreLogger } from '@static/logger';
+import { CoreUrl, CoreUrlParams } from '@static/url';
 import { CoreNavigator, CoreRedirectPayload } from '@services/navigator';
 import { CoreCanceledError } from '@classes/errors/cancelederror';
 import { CorePushNotifications } from '@features/pushnotifications/services/pushnotifications';
-import { CorePath } from '@singletons/path';
+import { CorePath } from '@static/path';
 import { CorePromisedValue } from '@classes/promised-value';
 import { SafeHtml } from '@angular/platform-browser';
 import { CoreSettingsHelper } from '@features/settings/services/settings-helper';
@@ -48,23 +47,30 @@ import {
     ALWAYS_SHOW_LOGIN_FORM,
     ALWAYS_SHOW_LOGIN_FORM_CHANGED,
     APP_UNSUPPORTED_CHURN,
-    EMAIL_SIGNUP_FEATURE_NAME,
     FAQ_QRCODE_IMAGE_HTML,
     FAQ_QRCODE_INFO_DONE,
-    FORGOTTEN_PASSWORD_FEATURE_NAME,
     IDENTITY_PROVIDERS_FEATURE_NAME,
     IDENTITY_PROVIDER_FEATURE_NAME_PREFIX,
+    LOGIN_SSO_LAUNCH_DATA,
+    NO_SITE_ID,
 } from '../constants';
-import { LazyRoutesModule } from '@/app/app-routing.module';
+import { LazyDefaultStandaloneComponent } from '@/app/app-routing.module';
 import { CoreSiteError } from '@classes/errors/siteerror';
 import { CoreQRScan } from '@services/qrscan';
 import { CoreLoadings } from '@services/overlays/loadings';
 import { CoreErrorHelper } from '@services/error-helper';
-import { CoreSSO } from '@singletons/sso';
-import { CorePromiseUtils } from '@singletons/promise-utils';
-import { CoreOpener } from '@singletons/opener';
+import { CoreSSO } from '@static/sso';
+import { CorePromiseUtils } from '@static/promise-utils';
+import { CoreOpener } from '@static/opener';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { CorePrompts } from '@services/overlays/prompts';
+import {
+    AuthEmailSignupProfileField,
+    AuthEmailSignupProfileFieldsCategory,
+    AuthEmailSignupSettings,
+    CoreLoginSignUp,
+} from './signup';
+import { CoreSitesFactory } from '@services/sites-factory';
 
 /**
  * Helper provider that provides some common features regarding authentication.
@@ -100,35 +106,6 @@ export class CoreLoginHelperProvider {
     }
 
     /**
-     * Accept site policy.
-     *
-     * @param siteId Site ID. If not defined, current site.
-     * @returns Promise resolved if success, rejected if failure.
-     * @deprecated since 4.4. Use CorePolicy.acceptMandatoryPolicies instead.
-     */
-    async acceptSitePolicy(siteId?: string): Promise<void> {
-        const { CorePolicy } = await import('@features/policy/services/policy');
-
-        return CorePolicy.acceptMandatorySitePolicies(siteId);
-    }
-
-    /**
-     * Check if a site allows requesting a password reset through the app.
-     *
-     * @param siteUrl URL of the site.
-     * @returns Promise resolved with boolean: whether can be done through the app.
-     */
-    async canRequestPasswordReset(siteUrl: string): Promise<boolean> {
-        try {
-            await this.requestPasswordReset(siteUrl);
-
-            return true;
-        } catch (error) {
-            return error.available == 1 || (error.errorcode && error.errorcode != 'invalidrecord');
-        }
-    }
-
-    /**
      * Function called when an SSO InAppBrowser is closed or the app is resumed. Check if user needs to be logged out.
      */
     checkLogout(): void {
@@ -142,26 +119,6 @@ export class CoreLoginHelperProvider {
             // User must reauthenticate but he closed the InAppBrowser without doing so, logout him.
             CoreSites.logout();
         }
-    }
-
-    /**
-     * Open a browser to perform SSO login.
-     *
-     * @param siteUrl URL of the site where the SSO login will be performed.
-     * @param typeOfLogin TypeOfLogin.BROWSER or TypeOfLogin.EMBEDDED.
-     * @param service The service to use. If not defined, core service will be used.
-     * @param launchUrl The URL to open for SSO. If not defined, default tool mobile launch URL will be used.
-     * @param redirectData Data of the path/url to open once authenticated. If not defined, site initial page.
-     * @deprecated since 4.3. Use openBrowserForSSOLogin instead.
-     */
-    async confirmAndOpenBrowserForSSOLogin(
-        siteUrl: string,
-        typeOfLogin: TypeOfLogin,
-        service?: string,
-        launchUrl?: string,
-        redirectData?: CoreRedirectPayload,
-    ): Promise<void> {
-        this.openBrowserForSSOLogin(siteUrl, typeOfLogin, service, launchUrl, redirectData);
     }
 
     /**
@@ -183,19 +140,13 @@ export class CoreLoginHelperProvider {
         const modal = await CoreLoadings.show();
 
         try {
-            const canReset = await this.canRequestPasswordReset(siteUrl);
-
-            if (canReset) {
-                await CoreNavigator.navigate('/login/forgottenpassword', {
-                    params: {
-                        siteUrl,
-                        siteConfig,
-                        username,
-                    },
-                });
-            } else {
-                this.openForgottenPassword(siteUrl);
-            }
+            await CoreNavigator.navigate('/login/forgottenpassword', {
+                params: {
+                    siteUrl,
+                    siteConfig,
+                    username,
+                },
+            });
         } finally {
             modal.dismiss();
         }
@@ -206,59 +157,10 @@ export class CoreLoginHelperProvider {
      *
      * @param profileFields Profile fields to format.
      * @returns Categories with the fields to show in each one.
+     * @deprecated since 5.2. Please use CoreLoginSignUp.formatProfileFieldsForSignup instead.
      */
     formatProfileFieldsForSignup(profileFields?: AuthEmailSignupProfileField[]): AuthEmailSignupProfileFieldsCategory[] {
-        if (!profileFields) {
-            return [];
-        }
-
-        const categories: Record<number, AuthEmailSignupProfileFieldsCategory> = {};
-
-        profileFields.forEach((field) => {
-            if (!field.signup || !field.categoryid) {
-                // Not a signup field, ignore it.
-                return;
-            }
-
-            if (!categories[field.categoryid]) {
-                categories[field.categoryid] = {
-                    id: field.categoryid,
-                    name: field.categoryname || '',
-                    fields: [],
-                };
-            }
-
-            categories[field.categoryid].fields.push(field);
-        });
-
-        return Object.keys(categories).map((index) => categories[Number(index)]);
-    }
-
-    /**
-     * Get disabled features from a site public config.
-     *
-     * @param config Site public config.
-     * @returns Disabled features.
-     * @deprecated since 4.4. Shoudn't be used since disabled features are not treated by this function anymore.
-     */
-    getDisabledFeatures(config?: CoreSitePublicConfigResponse): string {
-        const disabledFeatures = config?.tool_mobile_disabledfeatures;
-        if (!disabledFeatures) {
-            return '';
-        }
-
-        return disabledFeatures;
-    }
-
-    /**
-     * Get logo URL from a site public config.
-     *
-     * @param config Site public config.
-     * @returns Logo URL.
-     * @deprecated since 4.4. Please use getLogoUrl in a site instance.
-     */
-    getLogoUrl(config: CoreSitePublicConfigResponse): string | undefined {
-        return !CoreConstants.CONFIG.forceLoginLogo && config ? (config.logourl || config.compactlogourl) : undefined;
+        return CoreLoginSignUp.formatProfileFieldsForSignup(profileFields);
     }
 
     /**
@@ -271,7 +173,7 @@ export class CoreLoginHelperProvider {
         site = site || CoreSites.getCurrentSite();
         const config = site?.getStoredConfig();
 
-        return 'core.mainmenu.' + (config && config.tool_mobile_forcelogout == '1' ? 'logout' : 'switchaccount');
+        return `core.mainmenu.${config && config.tool_mobile_forcelogout === '1' ? 'logout' : 'switchaccount'}`;
     }
 
     /**
@@ -289,22 +191,10 @@ export class CoreLoginHelperProvider {
      *
      * @param siteUrl Site URL.
      * @returns Signup settings.
+     * @deprecated since 5.2. Please use CoreLoginSignUp.getEmailSignupSettings instead.
      */
     async getEmailSignupSettings(siteUrl: string): Promise<AuthEmailSignupSettings> {
-        return await CoreWS.callAjax('auth_email_get_signup_settings', {}, { siteUrl });
-    }
-
-    /**
-     * Get the site policy.
-     *
-     * @param siteId Site ID. If not defined, current site.
-     * @returns Promise resolved with the site policy.
-     * @deprecated since 4.4. Use CorePolicy.getSitePoliciesURL instead.
-     */
-    async getSitePolicy(siteId?: string): Promise<string> {
-        const { CorePolicy } = await import('@features/policy/services/policy');
-
-        return CorePolicy.getSitePoliciesURL(siteId);
+        return CoreLoginSignUp.getEmailSignupSettings(CoreSitesFactory.makeUnauthenticatedSite(siteUrl));
     }
 
     /**
@@ -331,47 +221,6 @@ export class CoreLoginHelperProvider {
      */
     getDemoModeSiteInfo(): CoreLoginSiteInfo | undefined {
         return CoreConstants.CONFIG.sites.find(site => site.demoMode);
-    }
-
-    /**
-     * Get the valid identity providers from a site config.
-     *
-     * @param siteConfig Site's public config.
-     * @returns Valid identity providers.
-     * @deprecated since 4.4. Please use getValidIdentityProvidersForSite instead.
-     */
-    getValidIdentityProviders(siteConfig?: CoreSitePublicConfigResponse): CoreSiteIdentityProvider[] {
-        if (!siteConfig) {
-            return [];
-        }
-        // eslint-disable-next-line deprecation/deprecation
-        if (this.isFeatureDisabled(IDENTITY_PROVIDERS_FEATURE_NAME, siteConfig)) {
-            // Identity providers are disabled, return an empty list.
-            return [];
-        }
-
-        const validProviders: CoreSiteIdentityProvider[] = [];
-        const httpUrl = CorePath.concatenatePaths(siteConfig.wwwroot, 'auth/oauth2/');
-        const httpsUrl = CorePath.concatenatePaths(siteConfig.httpswwwroot, 'auth/oauth2/');
-
-        if (siteConfig.identityproviders && siteConfig.identityproviders.length) {
-            siteConfig.identityproviders.forEach((provider) => {
-                const urlParams = CoreUrl.extractUrlParams(provider.url);
-
-                if (
-                    provider.url &&
-                    (provider.url.indexOf(httpsUrl) != -1 || provider.url.indexOf(httpUrl) != -1) &&
-                    !this.isFeatureDisabled( // eslint-disable-line deprecation/deprecation
-                        IDENTITY_PROVIDER_FEATURE_NAME_PREFIX + urlParams.id,
-                        siteConfig,
-                    )
-                ) {
-                    validProviders.push(provider);
-                }
-            });
-        }
-
-        return validProviders;
     }
 
     /**
@@ -435,7 +284,7 @@ export class CoreLoginHelperProvider {
         if (CoreSites.isLoggedIn()) {
             // Logout first.
             await CoreSites.logout({
-                siteId: CoreConstants.NO_SITE_ID,
+                siteId: NO_SITE_ID,
                 redirectPath: '/login/sites',
                 redirectOptions: { params: { openAddSite: true , showKeyboard } },
             });
@@ -490,35 +339,6 @@ export class CoreLoginHelperProvider {
     }
 
     /**
-     * Given a site public config, check if email signup is disabled.
-     *
-     * @param config Site public config.
-     * @returns Whether email signup is disabled.
-     * @deprecated since 4.4. Please use isFeatureDisabled in a site instance.
-     */
-    isEmailSignupDisabled(config?: CoreSitePublicConfigResponse): boolean {
-        // eslint-disable-next-line deprecation/deprecation
-        return this.isFeatureDisabled(EMAIL_SIGNUP_FEATURE_NAME, config);
-    }
-
-    /**
-     * Given a site public config, check if a certian feature is disabled.
-     *
-     * @param feature Feature to check.
-     * @param config Site public config.
-     * @returns Whether email signup is disabled.
-     * @deprecated since 4.4. Please use isFeatureDisabled in a site instance.
-     */
-    isFeatureDisabled(feature: string, config?: CoreSitePublicConfigResponse): boolean {
-       // eslint-disable-next-line deprecation/deprecation
-       const disabledFeatures = this.getDisabledFeatures(config);
-
-        const regEx = new RegExp('(,|^)' + feature + '(,|$)', 'g');
-
-        return !!disabledFeatures.match(regEx);
-    }
-
-    /**
      * Check if the app is configured to use a fixed URL (only 1).
      *
      * @returns Whether there is 1 fixed URL.
@@ -527,18 +347,6 @@ export class CoreLoginHelperProvider {
         const sites = await this.getAvailableSites();
 
         return sites.length === 1;
-    }
-
-    /**
-     * Given a site public config, check if forgotten password is disabled.
-     *
-     * @param config Site public config.
-     * @returns Whether it's disabled.
-     * @deprecated since 4.4. Please use isFeatureDisabled in a site instance.
-     */
-    isForgottenPasswordDisabled(config?: CoreSitePublicConfigResponse): boolean {
-        // eslint-disable-next-line deprecation/deprecation
-        return this.isFeatureDisabled(FORGOTTEN_PASSWORD_FEATURE_NAME, config);
     }
 
     /**
@@ -577,8 +385,11 @@ export class CoreLoginHelperProvider {
 
             return sites.some((site) => CoreUrl.sameDomainAndPath(siteUrl, site.url)) ||
                 (!!demoModeSite && CoreUrl.sameDomainAndPath(siteUrl, demoModeSite.url));
-        } else if (CoreConstants.CONFIG.multisitesdisplay == 'sitefinder' && CoreConstants.CONFIG.onlyallowlistedsites &&
-                checkSiteFinder) {
+        } else if (
+            CoreConstants.CONFIG.multisitesdisplay === CoreLoginSiteSelectorListMethod.SITE_FINDER &&
+            CoreConstants.CONFIG.onlyallowlistedsites &&
+            checkSiteFinder
+        ) {
             // Call the sites finder to validate the site.
             const result = await CoreSites.findSites(siteUrl.replace(/^https?:\/\/|\.\w{2,3}\/?$/g, ''));
 
@@ -590,23 +401,41 @@ export class CoreLoginHelperProvider {
     }
 
     /**
+     * Check if the app is configured to have a list of allowed sites.
+     *
+     * @returns Whether the app has a site allowlist.
+     */
+    async hasSiteAllowlist(): Promise<boolean> {
+        if (
+            CoreConstants.CONFIG.multisitesdisplay === CoreLoginSiteSelectorListMethod.SITE_FINDER &&
+            CoreConstants.CONFIG.onlyallowlistedsites
+        ) {
+            return true;
+        }
+
+        const sites = await this.getAvailableSites();
+
+        return sites.length > 0;
+    }
+
+    /**
      * Check if SSO login should use an embedded browser.
      *
      * @param code Code to check.
-     * @returns True if embedded browser, false othwerise.
+     * @returns True if embedded browser, false otherwise.
      */
     isSSOEmbeddedBrowser(code: TypeOfLogin): boolean {
-        return code == TypeOfLogin.EMBEDDED;
+        return code === TypeOfLogin.EMBEDDED;
     }
 
     /**
      * Check if SSO login is needed based on code returned by the WS.
      *
      * @param code Code to check.
-     * @returns True if SSO login is needed, false othwerise.
+     * @returns True if SSO login is needed, false otherwise.
      */
     isSSOLoginNeeded(code: TypeOfLogin): boolean {
-        return code == TypeOfLogin.BROWSER || code == TypeOfLogin.EMBEDDED;
+        return code === TypeOfLogin.BROWSER || code === TypeOfLogin.EMBEDDED;
     }
 
     /**
@@ -624,7 +453,7 @@ export class CoreLoginHelperProvider {
         launchUrl?: string,
         redirectData?: CoreRedirectPayload,
     ): Promise<boolean> {
-        launchUrl = launchUrl || siteUrl + '/admin/tool/mobile/launch.php';
+        launchUrl = launchUrl || `${siteUrl}/admin/tool/mobile/launch.php`;
 
         this.logger.debug('openBrowserForOAuthLogin launchUrl:', launchUrl);
 
@@ -647,7 +476,6 @@ export class CoreLoginHelperProvider {
 
             // Always open it in browser because the user might have the session stored in there.
             CoreOpener.openInBrowser(loginUrl, { showBrowserWarning: false });
-            CoreApp.closeApp();
 
             return true;
         } catch (error) {
@@ -689,7 +517,6 @@ export class CoreLoginHelperProvider {
                 });
             } else {
                 CoreOpener.openInBrowser(loginUrl, { showBrowserWarning: false });
-                CoreApp.closeApp();
             }
         } catch (error) {
             CoreAlerts.showError(error, { default: 'Error opening browser' });
@@ -713,16 +540,7 @@ export class CoreLoginHelperProvider {
 
         await alert.onDidDismiss();
 
-        CoreOpener.openInApp(siteUrl + '/login/change_password.php');
-    }
-
-    /**
-     * Open forgotten password in inappbrowser.
-     *
-     * @param siteUrl URL of the site.
-     */
-    openForgottenPassword(siteUrl: string): void {
-        CoreOpener.openInApp(siteUrl + '/login/forgot_password.php');
+        CoreOpener.openInApp(`${siteUrl}/login/change_password.php`);
     }
 
     /**
@@ -755,8 +573,8 @@ export class CoreLoginHelperProvider {
 
             // Open change password.
             if (alertMessage) {
-                alertMessage = Translate.instant(alertMessage) + '<br>' +
-                    Translate.instant('core.redirectingtosite');
+                alertMessage = `${Translate.instant(alertMessage)}<br>${
+                    Translate.instant('core.redirectingtosite')}`;
             }
 
             try {
@@ -813,7 +631,7 @@ export class CoreLoginHelperProvider {
     ): Promise<string> {
 
         service = service || CoreConstants.CONFIG.wsservice;
-        launchUrl = launchUrl || siteUrl + '/admin/tool/mobile/launch.php';
+        launchUrl = launchUrl || `${siteUrl}/admin/tool/mobile/launch.php`;
 
         const passport = Math.random() * 1000;
 
@@ -827,7 +645,7 @@ export class CoreLoginHelperProvider {
 
         // Store the siteurl and passport in CoreConfig for persistence.
         // We are "configuring" the app to wait for an SSO. CoreConfig shouldn't be used as a temporary storage.
-        await CoreConfig.set(CoreConstants.LOGIN_LAUNCH_DATA, JSON.stringify(<StoredLoginLaunchData> {
+        await CoreConfig.set(LOGIN_SSO_LAUNCH_DATA, JSON.stringify(<StoredLoginLaunchData> {
             siteUrl,
             passport,
             ...redirectData,
@@ -849,14 +667,14 @@ export class CoreLoginHelperProvider {
         const params: Record<string, string> = {};
 
         if (username) {
-            params.username = username.trim();
+            params.username = username.trim().toLowerCase();
         }
 
         if (email) {
-            params.email = email.trim();
+            params.email = email.trim().toLowerCase();
         }
 
-        return CoreWS.callAjax('core_auth_request_password_reset', params, { siteUrl });
+        return CoreSitesFactory.makeUnauthenticatedSite(siteUrl).callAjax('core_auth_request_password_reset', params);
     }
 
     /**
@@ -932,17 +750,6 @@ export class CoreLoginHelperProvider {
     }
 
     /**
-     * Check if a confirm should be shown to open a SSO authentication.
-     *
-     * @param typeOfLogin TypeOfLogin.BROWSER or TypeOfLogin.EMBEDDED.
-     * @returns True if confirm modal should be shown, false otherwise.
-     * @deprecated since 4.3. Not used anymore. See shouldSkipCredentialsScreenOnSSO.
-     */
-    shouldShowSSOConfirm(typeOfLogin: TypeOfLogin): boolean {
-        return !this.isSSOEmbeddedBrowser(typeOfLogin) && !this.shouldSkipCredentialsScreenOnSSO();
-    }
-
-    /**
      * Check if we can skip credentials page.
      *
      * @returns If true, the browser should be opened without the user prompt.
@@ -1001,6 +808,8 @@ export class CoreLoginHelperProvider {
 
     /**
      * Show a modal warning that the credentials introduced were not correct.
+     *
+     * @param error Error object.
      */
     protected showInvalidLoginModal(error: CoreError): void {
         const errorDetails = error instanceof CoreSiteError ? error.debug?.details : null;
@@ -1074,14 +883,12 @@ export class CoreLoginHelperProvider {
 
             // Call the WS to resend the confirmation email.
             const modal = await CoreLoadings.show('core.sending', true);
-            const data = { username, password };
-            const preSets = { siteUrl };
+            const data = { username: username?.toLowerCase(), password };
 
             try {
-                const result = <ResendConfirmationEmailResult> await CoreWS.callAjax(
+                const result = <ResendConfirmationEmailResult> await CoreSitesFactory.makeUnauthenticatedSite(siteUrl).callAjax(
                     'core_auth_resend_confirmation_email',
                     data,
-                    preSets,
                 );
 
                 if (!result.status) {
@@ -1114,7 +921,7 @@ export class CoreLoginHelperProvider {
         // We don't have site info before login, the only way to check if the WS is available is by calling it.
         try {
             // This call will always fail because we aren't sending parameters.
-            await CoreWS.callAjax('core_auth_resend_confirmation_email', {}, { siteUrl });
+            await CoreSitesFactory.makeUnauthenticatedSite(siteUrl).callAjax('core_auth_resend_confirmation_email');
 
             return true; // We should never reach here.
         } catch (error) {
@@ -1123,19 +930,6 @@ export class CoreLoginHelperProvider {
         } finally {
             modal.dismiss();
         }
-    }
-
-    /**
-     * Function called when site policy is not agreed. Reserved for core use.
-     *
-     * @param siteId Site ID. If not defined, current site.
-     * @returns void
-     * @deprecated since 4.4. Use CorePolicy.goToAcceptSitePolicies instead.
-     */
-    async sitePolicyNotAgreed(siteId?: string): Promise<void> {
-        const { CorePolicy } = await import('@features/policy/services/policy');
-
-        return CorePolicy.goToAcceptSitePolicies(siteId);
     }
 
     /**
@@ -1181,7 +975,7 @@ export class CoreLoginHelperProvider {
         // Split signature:::token
         const params = url.split(':::');
 
-        const serializedData = await CoreConfig.get<string>(CoreConstants.LOGIN_LAUNCH_DATA);
+        const serializedData = await CoreConfig.get<string>(LOGIN_SSO_LAUNCH_DATA);
 
         const data = <StoredLoginLaunchData | null> CoreText.parseJSON(serializedData, null);
         if (data === null) {
@@ -1192,13 +986,13 @@ export class CoreLoginHelperProvider {
         let launchSiteURL = data.siteUrl;
 
         // Reset temporary values.
-        CoreConfig.delete(CoreConstants.LOGIN_LAUNCH_DATA);
+        CoreConfig.delete(LOGIN_SSO_LAUNCH_DATA);
 
         // Validate the signature.
         // We need to check both http and https.
-        let signature = Md5.hashAsciiStr(launchSiteURL + passport);
-        if (signature != params[0]) {
-            if (launchSiteURL.indexOf('https://') != -1) {
+        let signature: string = Md5.hashAsciiStr(launchSiteURL + passport);
+        if (signature !== params[0]) {
+            if (launchSiteURL.includes('https://')) {
                 launchSiteURL = launchSiteURL.replace('https://', 'http://');
             } else {
                 launchSiteURL = launchSiteURL.replace('http://', 'https://');
@@ -1206,7 +1000,7 @@ export class CoreLoginHelperProvider {
             signature = Md5.hashAsciiStr(launchSiteURL + passport);
         }
 
-        if (signature == params[0]) {
+        if (signature === params[0]) {
             this.logger.debug('Signature validated');
 
             return {
@@ -1219,8 +1013,8 @@ export class CoreLoginHelperProvider {
                 ssoUrlParams: data.ssoUrlParams,
             };
         } else {
-            this.logger.debug('Invalid signature in the URL request yours: ' + params[0] + ' mine: '
-                + signature + ' for passport ' + passport);
+            this.logger.debug(`Invalid signature in the URL request yours: ${params[0]} mine: ${
+                 signature } for passport ${passport}`);
 
             throw new CoreError(Translate.instant('core.unexpectederror'));
         }
@@ -1298,7 +1092,7 @@ export class CoreLoginHelperProvider {
 
         const message = Translate.instant(
             'core.login.faqwhereisqrcodeanswer',
-            { $image: '<div class="text-center">'+ FAQ_QRCODE_IMAGE_HTML + '</div>' },
+            { $image: `<div class="text-center">${FAQ_QRCODE_IMAGE_HTML}</div>` },
         );
         const header = Translate.instant('core.login.faqwhereisqrcode');
 
@@ -1306,7 +1100,7 @@ export class CoreLoginHelperProvider {
             const dontShowAgain = await CorePrompts.show(message, 'checkbox', {
                 header,
                 placeholderOrLabel: Translate.instant('core.dontshowagain'),
-                buttons: { okText: Translate.instant('core.next'), cancelText: Translate.instant('core.cancel') },
+                buttons: [{ text: Translate.instant('core.ok') }],
             });
 
             if (dontShowAgain) {
@@ -1332,7 +1126,7 @@ export class CoreLoginHelperProvider {
         // Not a custom URL scheme, check if it's a URL scheme to another app.
         const scheme = CoreUrl.getUrlProtocol(text);
 
-        if (scheme && scheme != 'http' && scheme != 'https') {
+        if (scheme && scheme !== 'http' && scheme !== 'https') {
             CoreAlerts.showError(Translate.instant('core.errorurlschemeinvalidscheme', { $a: text }));
         } else {
             CoreAlerts.showError(Translate.instant('core.login.errorqrnoscheme'));
@@ -1356,7 +1150,7 @@ export class CoreLoginHelperProvider {
         let siteUrl = '';
 
         if (currentSiteId) {
-            siteUrl = sites.find((site) => site.id == currentSiteId)?.siteUrlWithoutProtocol ?? '';
+            siteUrl = sites.find((site) => site.id === currentSiteId)?.siteUrlWithoutProtocol ?? '';
         }
 
         const otherSites: Record<string, CoreSiteBasicInfo[]> = {};
@@ -1367,7 +1161,7 @@ export class CoreLoginHelperProvider {
 
             if (site.id === currentSiteId) {
                 accountsList.currentSite = site;
-            } else if (site.siteUrlWithoutProtocol == siteUrl) {
+            } else if (site.siteUrlWithoutProtocol === siteUrl) {
                 accountsList.sameSite.push(site);
             } else {
                 if (!otherSites[site.siteUrlWithoutProtocol]) {
@@ -1398,8 +1192,8 @@ export class CoreLoginHelperProvider {
         let index = 0;
 
         // Found on same site.
-        if (accountsList.sameSite.length > 0 && accountsList.sameSite[0].siteUrlWithoutProtocol == siteUrl) {
-            index = accountsList.sameSite.findIndex((listedSite) => listedSite.id == site.id);
+        if (accountsList.sameSite.length > 0 && accountsList.sameSite[0].siteUrlWithoutProtocol === siteUrl) {
+            index = accountsList.sameSite.findIndex((listedSite) => listedSite.id === site.id);
             if (index >= 0) {
                 accountsList.sameSite.splice(index, 1);
                 accountsList.count--;
@@ -1409,19 +1203,19 @@ export class CoreLoginHelperProvider {
         }
 
         const otherSiteIndex = accountsList.otherSites.findIndex((sites) =>
-            sites.length > 0 && sites[0].siteUrlWithoutProtocol == siteUrl);
+            sites.length > 0 && sites[0].siteUrlWithoutProtocol === siteUrl);
         if (otherSiteIndex < 0) {
             // Site Url not found.
             return;
         }
 
-        index = accountsList.otherSites[otherSiteIndex].findIndex((listedSite) => listedSite.id == site.id);
+        index = accountsList.otherSites[otherSiteIndex].findIndex((listedSite) => listedSite.id === site.id);
         if (index >= 0) {
             accountsList.otherSites[otherSiteIndex].splice(index, 1);
             accountsList.count--;
         }
 
-        if (accountsList.otherSites[otherSiteIndex].length == 0) {
+        if (!accountsList.otherSites[otherSiteIndex].length) {
             accountsList.otherSites.splice(otherSiteIndex, 1);
         }
     }
@@ -1431,8 +1225,8 @@ export class CoreLoginHelperProvider {
      *
      * @returns Reconnect page route module.
      */
-    getReconnectRouteModule(): LazyRoutesModule {
-        return import('@features/login/login-reconnect-lazy.module');
+    getReconnectPage(): LazyDefaultStandaloneComponent {
+        return import('@features/login/pages/reconnect/reconnect');
     }
 
     /**
@@ -1440,8 +1234,8 @@ export class CoreLoginHelperProvider {
      *
      * @returns Credentials page route module.
      */
-    getCredentialsRouteModule(): LazyRoutesModule {
-        return import('@features/login/login-credentials-lazy.module');
+    getCredentialsPage(): LazyDefaultStandaloneComponent {
+        return import('@features/login/pages/credentials/credentials');
     }
 
     /**
@@ -1485,7 +1279,7 @@ export class CoreLoginHelperProvider {
         const passwordResets = await this.getPasswordResets();
 
         return siteUrl in passwordResets
-            && passwordResets[siteUrl] > Date.now() - CoreConstants.MILLISECONDS_HOUR;
+            && passwordResets[siteUrl] > Date.now() - CoreTimeConstants.MILLISECONDS_HOUR;
     }
 
     /**
@@ -1496,7 +1290,7 @@ export class CoreLoginHelperProvider {
         const siteUrls = Object.keys(passwordResets);
 
         for (const siteUrl of siteUrls) {
-            if (passwordResets[siteUrl] > Date.now() - CoreConstants.MILLISECONDS_HOUR) {
+            if (passwordResets[siteUrl] > Date.now() - CoreTimeConstants.MILLISECONDS_HOUR) {
                 continue;
             }
 
@@ -1556,7 +1350,6 @@ export class CoreLoginHelperProvider {
     }
 
 }
-
 export const CoreLoginHelper = makeSingleton(CoreLoginHelperProvider);
 
 /**
@@ -1577,61 +1370,6 @@ export type CoreLoginSSOData = CoreRedirectPayload & {
     token?: string; // User's token.
     privateToken?: string; // User's private token.
     ssoUrlParams?: CoreUrlParams; // Other params added to the login url.
-};
-
-/**
- * Result of WS auth_email_get_signup_settings.
- */
-export type AuthEmailSignupSettings = {
-    namefields: string[];
-    passwordpolicy?: string; // Password policy.
-    sitepolicy?: string; // Site policy.
-    sitepolicyhandler?: string; // Site policy handler.
-    defaultcity?: string; // Default city.
-    country?: string; // Default country.
-    extendedusernamechars?: boolean; // @since 4.4. Extended characters in usernames or no.
-    profilefields?: AuthEmailSignupProfileField[]; // Required profile fields.
-    recaptchapublickey?: string; // Recaptcha public key.
-    recaptchachallengehash?: string; // Recaptcha challenge hash.
-    recaptchachallengeimage?: string; // Recaptcha challenge noscript image.
-    recaptchachallengejs?: string; // Recaptcha challenge js url.
-    warnings?: CoreWSExternalWarning[];
-};
-
-/**
- * Profile field for signup.
- */
-export type AuthEmailSignupProfileField = {
-    id?: number; // Profile field id.
-    shortname?: string; // Profile field shortname.
-    name?: string; // Profield field name.
-    datatype?: string; // Profield field datatype.
-    description?: string; // Profield field description.
-    descriptionformat: number; // Description format (1 = HTML, 0 = MOODLE, 2 = PLAIN or 4 = MARKDOWN).
-    categoryid?: number; // Profield field category id.
-    categoryname?: string; // Profield field category name.
-    sortorder?: number; // Profield field sort order.
-    required?: number; // Profield field required.
-    locked?: number; // Profield field locked.
-    visible?: number; // Profield field visible.
-    forceunique?: number; // Profield field unique.
-    signup?: number; // Profield field in signup form.
-    defaultdata?: string; // Profield field default data.
-    defaultdataformat: number; // Defaultdata format (1 = HTML, 0 = MOODLE, 2 = PLAIN or 4 = MARKDOWN).
-    param1?: string; // Profield field settings.
-    param2?: string; // Profield field settings.
-    param3?: string; // Profield field settings.
-    param4?: string; // Profield field settings.
-    param5?: string; // Profield field settings.
-};
-
-/**
- * Category of profile fields for signup.
- */
-export type AuthEmailSignupProfileFieldsCategory = {
-    id: number; // Category ID.
-    name: string; // Category name.
-    fields: AuthEmailSignupProfileField[]; // Field in the category.
 };
 
 /**
@@ -1657,11 +1395,12 @@ type StoredLoginLaunchData = CoreRedirectPayload & {
     ssoUrlParams: CoreUrlParams;
 };
 
-export type CoreLoginSiteSelectorListMethod =
-    'url'|
-    'sitefinder'|
-    'list'|
-    '';
+export const enum CoreLoginSiteSelectorListMethod {
+    URL = 'url',
+    SITE_FINDER = 'sitefinder',
+    LIST = 'list',
+    NONE = '',
+}
 
 export type CoreLoginMethod = {
     name: string; // Name of the login method.
@@ -1679,7 +1418,7 @@ export type CoreLoginSiteFinderSettings = {
     defaultimageurl?: string;
 };
 
-declare module '@singletons/events' {
+declare module '@static/events' {
 
     /**
      * Augment CoreEventsData interface with events specific to this service.

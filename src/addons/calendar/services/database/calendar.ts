@@ -18,7 +18,7 @@ import { REMINDERS_DISABLED } from '@features/reminders/constants';
 import { CoreReminders } from '@features/reminders/services/reminders';
 import { CoreConfig } from '@services/config';
 import { CoreSiteSchema } from '@services/sites';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 
 /**
  * Database variables for AddonCalendarProvider service.
@@ -196,7 +196,7 @@ export const CALENDAR_SITE_SCHEMA: CoreSiteSchema = {
  */
 const migrateDefaultTime = async (siteId: string, convertToSeconds = false): Promise<void> => {
 
-    const key = 'mmaCalendarDefaultNotifTime#' + siteId;
+    const key = `mmaCalendarDefaultNotifTime#${siteId}`;
     try {
         let defaultTime = await CoreConfig.get<number>(key);
         await CorePromiseUtils.ignoreErrors(CoreConfig.delete(key));

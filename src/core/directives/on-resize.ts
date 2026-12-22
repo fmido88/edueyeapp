@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Directive, ElementRef, OnInit, Output, EventEmitter, OnDestroy } from '@angular/core';
-import { CoreUtils } from '@singletons/utils';
+import { Directive, ElementRef, OnInit, Output, EventEmitter, OnDestroy, inject } from '@angular/core';
+import { CoreUtils } from '@static/utils';
 
 /**
  * Directive to listen for element resize events.
@@ -25,21 +25,19 @@ export class CoreOnResizeDirective implements OnInit, OnDestroy {
 
     @Output() onResize = new EventEmitter();
 
-    private element: HTMLElement;
+    protected element: HTMLElement = inject(ElementRef).nativeElement;
     private resizeObserver?: ResizeObserver;
     private mutationObserver?: MutationObserver;
-
-    constructor(element: ElementRef) {
-        this.element = element.nativeElement;
-    }
 
     /**
      * @inheritdoc
      */
     ngOnInit(): void {
-        'ResizeObserver' in window
-            ? this.watchResize()
-            : this.watchMutations();
+        if ('ResizeObserver' in window) {
+            this.watchResize();
+        } else {
+            this.watchMutations();
+        }
     }
 
     /**

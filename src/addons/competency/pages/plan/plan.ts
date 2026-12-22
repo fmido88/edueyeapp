@@ -22,8 +22,9 @@ import { AddonCompetencyPlansSource } from '@addons/competency/classes/competenc
 import { CoreListItemsManager } from '@classes/items-management/list-items-manager';
 import { AddonCompetencyPlanCompetenciesSource } from '@addons/competency/classes/competency-plan-competencies-source';
 import { CoreAnalytics, CoreAnalyticsEventType } from '@services/analytics';
-import { CoreTime } from '@singletons/time';
+import { CoreTime } from '@static/time';
 import { CoreAlerts } from '@services/overlays/alerts';
+import { CoreSharedModule } from '@/core/shared.module';
 
 /**
  * Page that displays a learning plan.
@@ -31,8 +32,11 @@ import { CoreAlerts } from '@services/overlays/alerts';
 @Component({
     selector: 'page-addon-competency-plan',
     templateUrl: 'plan.html',
+    imports: [
+        CoreSharedModule,
+    ],
 })
-export class AddonCompetencyPlanPage implements OnInit, OnDestroy {
+export default class AddonCompetencyPlanPage implements OnInit, OnDestroy {
 
     plans!: CoreSwipeNavigationItemsManager;
     competencies!: CoreListItemsManager<AddonCompetencyDataForPlanPageCompetency, AddonCompetencyPlanCompetenciesSource>;
@@ -125,7 +129,7 @@ export class AddonCompetencyPlanPage implements OnInit, OnDestroy {
             return;
         }
 
-        const planId = this.competencies.getSource().PLAN_ID;
+        const planId = this.competencies.getSource().planId;
 
         CoreAnalytics.logEvent({
             type: CoreAnalyticsEventType.VIEW_ITEM_LIST,

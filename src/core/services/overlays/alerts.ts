@@ -17,24 +17,24 @@ import { AlertButton, AlertOptions } from '@ionic/angular';
 import { CoreLang } from '@services/lang';
 import { CoreSites } from '@services/sites';
 import { AlertController, makeSingleton, Translate } from '@singletons';
-import { CoreText } from '@singletons/text';
+import { CoreText } from '@static/text';
 import { Md5 } from 'ts-md5';
 import { CoreLoadings } from './loadings';
 import { fixOverlayAriaHidden } from '@/core/utils/fix-aria-hidden';
-import { CoreOpener } from '@singletons/opener';
+import { CoreOpener } from '@static/opener';
 import { CoreAnyError, CoreError } from '@classes/errors/error';
 import { CoreErrorHelper } from '@services/error-helper';
-import { CoreLogger } from '@singletons/logger';
+import { CoreLogger } from '@static/logger';
 import { CoreConfig } from '@services/config';
-import { CoreConstants } from '@/core/constants';
-import { CoreErrorLogs } from '@singletons/error-logs';
+import { CoreConfigSettingKey } from '@/core/constants';
+import { CoreErrorLogs } from '@static/error-logs';
 import { CoreSiteError } from '@classes/errors/siteerror';
 import { CoreUserSupport } from '@features/user/services/support';
 import { CoreErrorAccordion } from '@services/error-accordion';
 import { CorePlatform } from '@services/platform';
 import { CoreCanceledError } from '@classes/errors/cancelederror';
 import { CoreFileSizeSum } from '@services/plugin-file-delegate';
-import { CoreFile } from '@services/file';
+import { CoreFile, CoreFileProvider } from '@services/file';
 import { CoreNetwork } from '@services/network';
 
 /**
@@ -56,7 +56,7 @@ export class CoreAlertsService {
      */
     protected async init(): Promise<void> {
         // Check if debug messages should be displayed.
-        const debugDisplay = await CoreConfig.get<number>(CoreConstants.SETTINGS_DEBUG_DISPLAY, 0);
+        const debugDisplay = await CoreConfig.get<number>(CoreConfigSettingKey.DEBUG_DISPLAY, 0);
 
         this.debugDisplay = debugDisplay !== 0;
     }
@@ -90,7 +90,7 @@ export class CoreAlertsService {
 
             let cssClass = alertOptions.cssClass || '';
             if (!alertOptions.header) {
-                cssClass = cssClass + ' core-nohead';
+                cssClass = `${cssClass} core-nohead`;
             }
 
             this.show({
@@ -144,29 +144,13 @@ export class CoreAlertsService {
     ): Promise<void> {
         const readableSize = CoreText.bytesToSize(size.size, 2);
 
-        const getAvailableBytes = async (): Promise<number | null> => {
-            const availableBytes = await CoreFile.calculateFreeSpace();
+        const getAvailableSpace = async (): Promise<string> => {
+            const availableBytes = await CoreFile.getPlatformAvailableBytes(size.size);
 
-            if (CorePlatform.isAndroid()) {
-                return availableBytes;
-            } else {
-                // Space calculation is not accurate on iOS, but it gets more accurate when space is lower.
-                // We'll only use it when space is <500MB, or we're downloading more than twice the reported space.
-                if (availableBytes < CoreConstants.IOS_FREE_SPACE_THRESHOLD || size.size > availableBytes / 2) {
-                    return availableBytes;
-                } else {
-                    return null;
-                }
-            }
-        };
-
-        const getAvailableSpace = (availableBytes: number | null): string => {
             if (availableBytes === null) {
                 return '';
             } else {
-                const availableSize = CoreText.bytesToSize(availableBytes, 2);
-
-                if (CorePlatform.isAndroid() && size.size > availableBytes - CoreConstants.MINIMUM_FREE_SPACE) {
+                if (CorePlatform.isAndroid() && size.size > availableBytes - CoreFileProvider.MINIMUM_FREE_SPACE) {
                     throw new CoreError(
                         Translate.instant(
                             'core.course.insufficientavailablespace',
@@ -175,19 +159,21 @@ export class CoreAlertsService {
                     );
                 }
 
+                const availableSize = CoreText.bytesToSize(availableBytes, 2);
+
                 return Translate.instant('core.course.availablespace', { available: availableSize });
             }
         };
 
-        const availableBytes = await getAvailableBytes();
-
-        const availableSpace = getAvailableSpace(availableBytes);
-        const wifiThreshold = options.wifiThreshold ?? CoreConstants.WIFI_DOWNLOAD_THRESHOLD;
-        const limitedThreshold = options.limitedThreshold ?? CoreConstants.DOWNLOAD_THRESHOLD;
+        const availableSpace = await getAvailableSpace();
 
         let wifiPrefix = '';
-        if (CoreNetwork.isNetworkAccessLimited()) {
+        let sizeThreshold = 0;
+        if (CoreNetwork.isCellular()) {
             wifiPrefix = Translate.instant('core.course.confirmlimiteddownload');
+            sizeThreshold = options.limitedThreshold ?? CoreFileProvider.DOWNLOAD_DEFAULT_CONFIRMATION_THRESHOLD;
+        } else {
+            sizeThreshold = options.wifiThreshold ?? CoreFileProvider.WIFI_DOWNLOAD_DEFAULT_CONFIRMATION_THRESHOLD;
         }
 
         if (size.size < 0 || (size.size == 0 && !size.total)) {
@@ -202,8 +188,7 @@ export class CoreAlertsService {
                 'core.course.confirmpartialdownloadsize',
                 { size: readableSize, availableSpace: availableSpace },
             ));
-        } else if (options.alwaysConfirm || size.size >= wifiThreshold ||
-                (CoreNetwork.isNetworkAccessLimited() && size.size >= limitedThreshold)) {
+        } else if (options.alwaysConfirm || size.size >= sizeThreshold) {
 
             return this.confirm(wifiPrefix + Translate.instant(
                 options.message ?? (size.size === 0 ? 'core.course.confirmdownloadzerosize' : 'core.course.confirmdownload'),
@@ -270,7 +255,7 @@ export class CoreAlertsService {
      * @returns Alert modal.
      */
     async show(options: CoreAlertsShowOptions = {}): Promise<HTMLIonAlertElement> {
-        let message = typeof options.message == 'string'
+        let message = typeof options.message === 'string'
             ? options.message
             : options.message?.value || '';
         const buttons = options.buttons || [Translate.instant('core.ok')];
@@ -282,7 +267,7 @@ export class CoreAlertsService {
             message = await CoreLang.filterMultilang(message);
         }
 
-        const alertId = Md5.hashAsciiStr((options.header || '') + '#' + (message|| ''));
+        const alertId = Md5.hashAsciiStr(`${options.header || ''}#${message|| ''}`);
 
         if (this.displayedAlerts[alertId]) {
             // There's already an alert with the same message and title. Return it.
@@ -305,7 +290,7 @@ export class CoreAlertsService {
             if (hasHTMLTags) {
                 // Treat all anchors so they don't override the app.
                 const alertMessageEl: HTMLElement | null = alert.querySelector('.alert-message');
-                alertMessageEl && this.treatAnchors(alertMessageEl);
+                alertMessageEl && this.treatAnchors(alertMessageEl, options.showBrowserWarningInLinks);
             }
 
             fixOverlayAriaHidden(alert);
@@ -334,7 +319,7 @@ export class CoreAlertsService {
                 if (buttons) {
                     // Execute dismiss function if any.
                     const cancelButton = <AlertButton | undefined> buttons.find(
-                        (button) => typeof button != 'string' && button.handler !== undefined && button.role == 'cancel',
+                        (button) => typeof button !== 'string' && button.handler !== undefined && button.role == 'cancel',
                     );
                     cancelButton?.handler?.(null);
                 }
@@ -402,7 +387,11 @@ export class CoreAlertsService {
             return null;
         }
 
-        const alertOptions: CoreAlertsShowOptions = { message, autoCloseTime: options.autoCloseTime };
+        const alertOptions: CoreAlertsShowOptions = {
+            message,
+            autoCloseTime: options.autoCloseTime,
+            showBrowserWarningInLinks: options.showBrowserWarningInLinks,
+        };
 
         if (CoreErrorHelper.isNetworkError(error)) {
             alertOptions.cssClass = 'core-alert-network-error';
@@ -461,8 +450,9 @@ export class CoreAlertsService {
      * Treat anchors inside an alert.
      *
      * @param container The HTMLElement that can contain anchors.
+     * @param showBrowserWarning Whether to show the browser warning when opening links.
      */
-    protected treatAnchors(container: HTMLElement): void {
+    protected treatAnchors(container: HTMLElement, showBrowserWarning = true): void {
         const anchors = Array.from(container.querySelectorAll('a'));
 
         anchors.forEach((anchor) => {
@@ -477,7 +467,7 @@ export class CoreAlertsService {
                     event.preventDefault();
                     event.stopPropagation();
 
-                    CoreOpener.openInBrowser(href);
+                    CoreOpener.openInBrowser(href, { showBrowserWarning });
                 }
             });
         });
@@ -519,6 +509,7 @@ export type CoreAlertsGetErrorMessageOptions = {
  */
 export type CoreAlertsShowOptions = AlertOptions & {
     autoCloseTime?: number; // Number of milliseconds to wait to close the modal. If not defined, modal won't be closed.
+    showBrowserWarningInLinks?: boolean; // Whether to show the browser warning when opening links. Defaults to true.
 };
 
 /**
@@ -527,4 +518,5 @@ export type CoreAlertsShowOptions = AlertOptions & {
 export type CoreAlertsShowErrorOptions = {
     autoCloseTime?: number; // Number of milliseconds to wait to close the modal. If not defined, modal won't be closed.
     default?: string; // Default error message to show if the error is empty.
+    showBrowserWarningInLinks?: boolean; // Whether to show the browser warning when opening links. Defaults to true.
 };

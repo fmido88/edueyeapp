@@ -16,13 +16,14 @@ import { Component, OnInit } from '@angular/core';
 import { CoreUser } from '@features/user/services/user';
 import { CoreNavigator } from '@services/navigator';
 import { CoreSites } from '@services/sites';
-import { CorePromiseUtils } from '@singletons/promise-utils';
+import { CorePromiseUtils } from '@static/promise-utils';
 import { AddonModChat } from '../../services/chat';
 import { AddonModChatFormattedSessionMessage, AddonModChatHelper } from '../../services/chat-helper';
 import { CoreAnalytics, CoreAnalyticsEventType } from '@services/analytics';
 import { Translate } from '@singletons';
-import { CoreTime } from '@singletons/time';
+import { CoreTime } from '@static/time';
 import { CoreAlerts } from '@services/overlays/alerts';
+import { CoreSharedModule } from '@/core/shared.module';
 
 /**
  * Page that displays list of chat session messages.
@@ -31,8 +32,11 @@ import { CoreAlerts } from '@services/overlays/alerts';
     selector: 'page-addon-mod-chat-session-messages',
     templateUrl: 'session-messages.html',
     styleUrls: ['../../../../../theme/components/discussion.scss', 'session-messages.scss'],
+    imports: [
+        CoreSharedModule,
+    ],
 })
-export class AddonModChatSessionMessagesPage implements OnInit {
+export default class AddonModChatSessionMessagesPage implements OnInit {
 
     currentUserId!: number;
     cmId!: number;

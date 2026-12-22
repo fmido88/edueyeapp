@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { APP_INITIALIZER, NgModule, Type } from '@angular/core';
+import { NgModule, Type, provideAppInitializer } from '@angular/core';
 import { Routes } from '@angular/router';
 import { CoreContentLinksDelegate } from '@features/contentlinks/services/contentlinks-delegate';
 import { CoreCourseIndexRoutingModule } from '@features/course/course-routing.module';
@@ -22,6 +22,7 @@ import { CoreUserDelegate } from '@features/user/services/user-delegate';
 import { AddonCourseCompletionStatusLinkHandler } from './services/handlers/completionstatus-link';
 import { AddonCourseCompletionCourseOptionHandler } from './services/handlers/course-option';
 import { AddonCourseCompletionUserHandler } from './services/handlers/user';
+import { CoreCourseForceLanguageSource } from '@features/course/constants';
 
 /**
  * Get course completion services.
@@ -39,7 +40,8 @@ export async function getCourseCompletionServices(): Promise<Type<unknown>[]> {
 const routes: Routes = [
     {
         path: 'coursecompletion',
-        loadChildren: () => import('./coursecompletion-lazy.module'),
+        loadComponent: () => import('./pages/report/report'),
+        data: { checkForcedLanguage: CoreCourseForceLanguageSource.COURSE },
     },
 ];
 
@@ -49,15 +51,11 @@ const routes: Routes = [
         CoreCourseIndexRoutingModule.forChild({ children: routes }),
     ],
     providers: [
-        {
-            provide: APP_INITIALIZER,
-            multi: true,
-            useValue: () => {
-                CoreUserDelegate.registerHandler(AddonCourseCompletionUserHandler.instance);
-                CoreCourseOptionsDelegate.registerHandler(AddonCourseCompletionCourseOptionHandler.instance);
-                CoreContentLinksDelegate.registerHandler(AddonCourseCompletionStatusLinkHandler.instance);
-            },
-        },
+        provideAppInitializer(() => {
+            CoreUserDelegate.registerHandler(AddonCourseCompletionUserHandler.instance);
+            CoreCourseOptionsDelegate.registerHandler(AddonCourseCompletionCourseOptionHandler.instance);
+            CoreContentLinksDelegate.registerHandler(AddonCourseCompletionStatusLinkHandler.instance);
+        }),
     ],
 })
 export class AddonCourseCompletionModule {}

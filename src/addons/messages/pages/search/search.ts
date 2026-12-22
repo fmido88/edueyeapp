@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Component, OnDestroy, ViewChild } from '@angular/core';
-import { CoreEventObserver, CoreEvents } from '@singletons/events';
+import { Component, OnDestroy, viewChild } from '@angular/core';
+import { CoreEventObserver, CoreEvents } from '@static/events';
 import { CoreSites } from '@services/sites';
 import {
     AddonMessagesConversationMember,
@@ -23,7 +23,7 @@ import {
 import { CoreNavigator } from '@services/navigator';
 import { CoreScreen } from '@services/screen';
 import { CoreSplitViewComponent } from '@components/split-view/split-view';
-import { CoreKeyboard } from '@singletons/keyboard';
+import { CoreKeyboard } from '@static/keyboard';
 import {
     ADDON_MESSAGES_MEMBER_INFO_CHANGED_EVENT,
     ADDON_MESSAGES_LIMIT_SEARCH,
@@ -31,6 +31,8 @@ import {
 } from '@addons/messages/constants';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { Translate } from '@singletons';
+import { CoreSearchBoxComponent } from '@features/search/components/search-box/search-box';
+import { CoreSharedModule } from '@/core/shared.module';
 
 /**
  * Page for searching users.
@@ -38,10 +40,14 @@ import { Translate } from '@singletons';
 @Component({
     selector: 'page-addon-messages-search',
     templateUrl: 'search.html',
+    imports: [
+        CoreSharedModule,
+        CoreSearchBoxComponent,
+    ],
 })
-export class AddonMessagesSearchPage implements OnDestroy {
+export default class AddonMessagesSearchPage implements OnDestroy {
 
-    @ViewChild(CoreSplitViewComponent) splitView!: CoreSplitViewComponent;
+    readonly splitView = viewChild.required(CoreSplitViewComponent);
 
     disableSearch = false;
     displaySearching = false;
@@ -109,7 +115,7 @@ export class AddonMessagesSearchPage implements OnDestroy {
     /**
      * Clear search.
      */
-    clearSearch(): void {
+    protected clearSearch(): void {
         this.query = '';
         this.displayResults = false;
 
@@ -129,6 +135,12 @@ export class AddonMessagesSearchPage implements OnDestroy {
      * @returns Resolved when done.
      */
     async search(query: string, loadMore?: 'contacts' | 'noncontacts' | 'messages', infiniteComplete?: () => void): Promise<void> {
+        if (query.trim() === '') {
+            this.clearSearch();
+
+            return;
+        }
+
         CoreKeyboard.close();
 
         this.query = query;
@@ -253,7 +265,7 @@ export class AddonMessagesSearchPage implements OnDestroy {
      * @param result User or message.
      * @param onInit Whether the tser was selected on initial load.
      */
-    openConversation(result: AddonMessagesConversationMember | AddonMessagesMessageAreaContact, onInit: boolean = false): void {
+    openConversation(result: AddonMessagesConversationMember | AddonMessagesMessageAreaContact, onInit = false): void {
         if (!onInit || CoreScreen.isTablet) {
             this.selectedResult = result;
 
@@ -268,8 +280,9 @@ export class AddonMessagesSearchPage implements OnDestroy {
             const path = CoreNavigator.getRelativePathToParent('/messages/search') + 'discussion/' +
                 (conversationId ? conversationId : `user/${userId}`);
 
+            const splitView = this.splitView();
             CoreNavigator.navigate(path, {
-                reset: CoreScreen.isTablet && !!this.splitView && !this.splitView.isNested,
+                reset: CoreScreen.isTablet && !!splitView && !splitView.isNested,
             });
         }
     }

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { APP_INITIALIZER, NgModule } from '@angular/core';
+import { NgModule, provideAppInitializer } from '@angular/core';
 import { Routes } from '@angular/router';
 import { CoreContentLinksDelegate } from '@features/contentlinks/services/contentlinks-delegate';
 import { CoreCourseIndexRoutingModule } from '@features/course/course-routing.module';
@@ -33,11 +33,13 @@ import { CORE_SITE_SCHEMAS } from '@services/sites';
 import { BLOG_OFFLINE_SITE_SCHEMA } from './services/database/blog';
 import { CoreCronDelegate } from '@services/cron';
 import { AddonBlogSyncCronHandler } from './services/handlers/sync-cron';
+import { CoreCourseForceLanguageSource } from '@features/course/constants';
 
 const routes: Routes = [
     {
         path: ADDON_BLOG_MAINMENU_PAGE_NAME,
         loadChildren: () => import('@addons/blog/blog-lazy.module'),
+        data: { checkForcedLanguage: CoreCourseForceLanguageSource.MODULE },
     },
 ];
 
@@ -53,19 +55,15 @@ const routes: Routes = [
             useValue: [BLOG_OFFLINE_SITE_SCHEMA],
             multi: true,
         },
-        {
-            provide: APP_INITIALIZER,
-            multi: true,
-            useValue: () => {
-                CoreContentLinksDelegate.registerHandler(AddonBlogIndexLinkHandler.instance);
-                CoreContentLinksDelegate.registerHandler(AddonBlogEditEntryLinkHandler.instance);
-                CoreMainMenuDelegate.registerHandler(AddonBlogMainMenuHandler.instance);
-                CoreUserDelegate.registerHandler(AddonBlogUserHandler.instance);
-                CoreTagAreaDelegate.registerHandler(AddonBlogTagAreaHandler.instance);
-                CoreCourseOptionsDelegate.registerHandler(AddonBlogCourseOptionHandler.instance);
-                CoreCronDelegate.register(AddonBlogSyncCronHandler.instance);
-            },
-        },
+        provideAppInitializer(() => {
+            CoreContentLinksDelegate.registerHandler(AddonBlogIndexLinkHandler.instance);
+            CoreContentLinksDelegate.registerHandler(AddonBlogEditEntryLinkHandler.instance);
+            CoreMainMenuDelegate.registerHandler(AddonBlogMainMenuHandler.instance);
+            CoreUserDelegate.registerHandler(AddonBlogUserHandler.instance);
+            CoreTagAreaDelegate.registerHandler(AddonBlogTagAreaHandler.instance);
+            CoreCourseOptionsDelegate.registerHandler(AddonBlogCourseOptionHandler.instance);
+            CoreCronDelegate.register(AddonBlogSyncCronHandler.instance);
+        }),
     ],
 })
 export class AddonBlogModule {}
