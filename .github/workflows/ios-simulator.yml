@@ -64,6 +64,7 @@ jobs:
           ditto -c -k --keepParent "$APP" shots/EduEye-simulator.zip
           DEVICE=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][-1].udid')
           echo "DEVICE=$DEVICE" >> $GITHUB_ENV
+          echo "APP=$APP" >> $GITHUB_ENV
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
           xcrun simctl install "$DEVICE" "$APP"
@@ -82,13 +83,16 @@ jobs:
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME_17_arm64}"
           cd shots
-          "$RUNNER_TEMP/maestro/bin/maestro" --device "$DEVICE" test ../.github/maestro/sites.yml
+          "$RUNNER_TEMP/maestro/bin/maestro" --device "$DEVICE" test --debug-output maestro ../.github/maestro/sites.yml
       - name: Open it in Arabic and dark mode
         if: always() && env.DEVICE != ''
         run: |
           xcrun simctl terminate "$DEVICE" co.edueye.app || true
           sleep 5
           xcrun simctl io "$DEVICE" screenshot shots/home.png
+          # The app remembers the language of the first launch, so install it again.
+          xcrun simctl uninstall "$DEVICE" co.edueye.app
+          xcrun simctl install "$DEVICE" "$APP"
           xcrun simctl ui "$DEVICE" appearance dark
           xcrun simctl launch "$DEVICE" co.edueye.app -AppleLanguages "(ar)" -AppleLocale ar_EG
           sleep 45
