@@ -45,7 +45,12 @@ jobs:
           node scripts/install-langs.mjs
           npx ng run app:ionic-cordova-build:production --platform=ios
       - name: Build the iOS app
-        run: npx cordova build ios --emulator --debug --no-telemetry
+        run: |
+          set -o pipefail
+          npx cordova build ios --emulator --debug --no-telemetry > xcode.log 2>&1 || {
+            grep -E "error: |Undefined symbols|ld: |BUILD FAILED" -A3 xcode.log | sort -u | head -80
+            exit 1
+          }
       - name: Open it in the simulator
         run: |
           mkdir -p shots
