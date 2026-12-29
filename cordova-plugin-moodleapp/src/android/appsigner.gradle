@@ -1,0 +1,56 @@
+// Creates AppSignerKey.java when the app is built, so the signing key stays out of the source code.
+//
+// APPSIGNER_KEY_FILE: JSON file created by scripts/appsigner-key.js. Without it, the app can't sign.
+// The sites the app may sign for are the ones of moodle.config.json.
+
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+def appSignerDir = new File(buildDir, 'generated/source/appsigner')
+def appSignerConfig = new File(rootProject.projectDir, '../../moodle.config.json')
+
+def generateAppSignerKey = tasks.register('generateAppSignerKey') {
+    // The key is outside the project, always generate the class again.
+    outputs.upToDateWhen { false }
+
+    doLast {
+        def path = System.getenv('APPSIGNER_KEY_FILE')
+        def keyId = ''
+        def first = []
+        def second = []
+
+        if (path) {
+            def data = new JsonSlurper().parse(new File(path), 'UTF-8')
+            def key = data.privatekey.decodeBase64()
+            def random = new java.security.SecureRandom()
+            def mask = new byte[key.length]
+            random.nextBytes(mask)
+
+            keyId = data.keyid
+            first = mask.collect { it }
+            second = (0..<key.length).collect { (byte) (key[it] ^ mask[it]) }
+        } else {
+            logger.warn('APPSIGNER_KEY_FILE is not set: the app will not be able to sign.')
+        }
+
+        def sites = new JsonSlurper().parse(appSignerConfig, 'UTF-8').sites.collect { JsonOutput.toJson(it.url) }
+
+        def file = new File(appSignerDir, 'com/moodle/moodlemobile/AppSignerKey.java')
+        file.parentFile.mkdirs()
+        file.setText("""package com.moodle.moodlemobile;
+
+final class AppSignerKey {
+    static final String KEY_ID = ${JsonOutput.toJson(keyId)};
+    static final byte[] FIRST = {${first.join(', ')}};
+    static final byte[] SECOND = {${second.join(', ')}};
+    static final String[] SITES = {${sites.join(', ')}};
+}
+""", 'UTF-8')
+    }
+}
+
+android {
+    sourceSets.main.java.srcDir appSignerDir
+}
+
+preBuild.dependsOn(generateAppSignerKey)

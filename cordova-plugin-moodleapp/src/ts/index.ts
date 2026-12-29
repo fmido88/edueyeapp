@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { AppSigner } from './plugins/AppSigner';
 import { Diagnostic } from './plugins/Diagnostic';
 import { InstallReferrer } from './plugins/InstallReferrer';
 import { ScreenSecurity } from './plugins/ScreenSecurity';
@@ -22,6 +23,7 @@ const api: MoodleAppPlugins = {
     installReferrer: new InstallReferrer(),
     diagnostic: new Diagnostic(),
     screenSecurity: new ScreenSecurity(),
+    appSigner: new AppSigner(),
 };
 
 // This is necessary to work around the default transpilation behavior,

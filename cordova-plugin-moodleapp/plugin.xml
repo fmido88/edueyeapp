@@ -17,6 +17,9 @@
             <feature name="ScreenSecurity">
                 <param name="android-package" value="com.moodle.moodlemobile.ScreenSecurity"/>
             </feature>
+            <feature name="AppSigner">
+                <param name="android-package" value="com.moodle.moodlemobile.AppSigner"/>
+            </feature>
         </config-file>
 
         <config-file target="res/xml/config.xml" parent="/*">
@@ -41,6 +44,9 @@
         <source-file src="src/android/InstallReferrer.java" target-dir="src/com/moodle/moodlemobile" />
         <source-file src="src/android/PinchToZoom.java" target-dir="src/com/moodle/moodlemobile" />
         <source-file src="src/android/ScreenSecurity.java" target-dir="src/com/moodle/moodlemobile" />
+        <source-file src="src/android/AppSigner.java" target-dir="src/com/moodle/moodlemobile" />
+        <source-file src="src/android/AppSignerMessage.java" target-dir="src/com/moodle/moodlemobile" />
+        <framework src="src/android/appsigner.gradle" custom="true" type="gradleReference" />
     </platform>
 
     <platform name="ios">
