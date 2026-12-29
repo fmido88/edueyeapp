@@ -118,4 +118,25 @@ describe('CoreColors', () => {
         expect(CoreColors.getToolbarBackgroundColor()).toEqual('#123456');
     });
 
+    it('gets the toolbar background color', () => {
+        const setBackground = (background: string) => {
+            document.body.innerHTML =
+                `<ion-header><ion-toolbar style="--background: ${background}"></ion-toolbar></ion-header>`;
+        };
+        document.body.style.setProperty('--core-header-toolbar-background', '#5b1a4d');
+
+        setBackground('#ffffff');
+        expect(CoreColors.getToolbarBackgroundColor()).toEqual('#ffffff');
+
+        // Colors that can't be used for the status bar.
+        setBackground('linear-gradient(135deg, #5b1a4d, #3b2a7a)');
+        expect(CoreColors.getToolbarBackgroundColor()).toEqual('#5b1a4d');
+        setBackground('transparent');
+        expect(CoreColors.getToolbarBackgroundColor()).toEqual('#5b1a4d');
+
+        document.body.innerHTML = '';
+        expect(CoreColors.getToolbarBackgroundColor()).toEqual('#5b1a4d');
+        document.body.style.removeProperty('--core-header-toolbar-background');
+    });
+
 });

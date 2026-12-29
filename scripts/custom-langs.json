@@ -5,6 +5,9 @@
         "addon.lumora.lite": "النسخة الخفيفة",
         "addon.lumora.litehelp": "توقف الحركات والظلال.",
         "addon.lumora.mode": "الوضع",
+        "core.contentlinks.confirmlinktosite": "سينقلك هذا الرابط إلى:<br><br><strong>{{url}}</strong><br><br>لا تتابع إلا إذا كنت تثق بهذا الموقع.",
+        "core.contentlinks.confirmlinktositetitle": "هل تريد فتح موقع آخر؟",
+        "core.contentlinks.opensite": "فتح الموقع",
         "core.settings.colorschemesite": "لهذا الموقع مظهره الخاص. يُطبَّق هذا الإعداد خارجه."
     }
 }

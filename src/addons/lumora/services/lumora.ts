@@ -26,6 +26,8 @@ import { CoreLogger } from '@static/logger';
 import { CorePromiseUtils } from '@static/promise-utils';
 
 const STYLE_ID = 'addon-lumora-colours';
+const FONT_ID = 'addon-lumora-font';
+const FONT_VARIABLE = '--ion-font-family';
 const MODE_ATTRIBUTE = 'data-lumora-mode';
 const LITE_CLASS = 'lumora-lite';
 
@@ -193,7 +195,12 @@ export class AddonLumoraService {
             style.id = STYLE_ID;
             document.head.appendChild(style);
         }
-        style.textContent = appearance.colours.map((colours) => this.getModeCSS(colours)).join('\n');
+        // The style sheet of the theme already has the colours, and it's more detailed than these ones.
+        style.textContent = this.usesThemeStylesheet(appearance) ?
+            '' :
+            appearance.colours.map((colours) => this.getModeCSS(colours)).join('\n');
+
+        this.setFont(appearance.font.stack, appearance.font.stylesheet);
 
         document.documentElement.classList.toggle(LITE_CLASS, appearance.lite.current);
         this.setAnimated(!appearance.lite.current);
@@ -218,12 +225,58 @@ export class AddonLumoraService {
         this.darkModeSubscription = undefined;
 
         document.getElementById(STYLE_ID)?.remove();
+        this.setFont();
         document.documentElement.classList.remove(LITE_CLASS);
         document.documentElement.removeAttribute(MODE_ATTRIBUTE);
         this.setAnimated(true);
 
         CoreSettingsHelper.setSiteColorScheme(undefined);
         CoreApp.setSystemUIColors();
+    }
+
+    /**
+     * Check if the app is using the style sheet of the theme. The admin of the site can set a different one.
+     *
+     * @param appearance Look of the site.
+     * @returns Whether the app uses the style sheet of the theme.
+     */
+    protected usesThemeStylesheet(appearance: AddonLumoraAppearance): boolean {
+        return !!appearance.stylesheet && CoreSites.getCurrentSite()?.getInfo()?.mobilecssurl === appearance.stylesheet;
+    }
+
+    /**
+     * Use the font chosen by the user, or go back to the default one.
+     *
+     * @param stack CSS font family. If empty, the default font is used.
+     * @param stylesheet URL of the style sheet with the font. Empty for the fonts of the device.
+     */
+    protected setFont(stack?: string, stylesheet?: string): void {
+        const html = document.documentElement;
+        const link = document.getElementById(FONT_ID) as HTMLLinkElement | null;
+
+        if (stack) {
+            html.style.setProperty(FONT_VARIABLE, stack);
+        } else {
+            html.style.removeProperty(FONT_VARIABLE);
+        }
+
+        if (!stack || !stylesheet || !/^https?:\/\//.test(stylesheet)) {
+            link?.remove();
+
+            return;
+        }
+
+        if (link) {
+            link.href = stylesheet;
+
+            return;
+        }
+
+        const newLink = document.createElement('link');
+        newLink.id = FONT_ID;
+        newLink.rel = 'stylesheet';
+        newLink.href = stylesheet;
+        document.head.appendChild(newLink);
     }
 
     /**
@@ -368,6 +421,7 @@ export type AddonLumoraColours = {
 export type AddonLumoraAppearance = {
     active: boolean; // The site uses Lumora or one of its child themes.
     revision: string; // Changes when anything else changes.
+    stylesheet?: string; // URL of the style sheet of the theme for the app. Not sent by old versions, empty if there isn't one.
     mode: {
         current: string; // Mode in use: light, custom, dark or system (the device decides).
         canchange: boolean; // The user can choose the mode.
@@ -377,6 +431,8 @@ export type AddonLumoraAppearance = {
         current: string; // Font pair in use.
         canchange: boolean; // The user can choose the font.
         options: AddonLumoraOption[];
+        stack?: string; // CSS font family. Not sent by old versions.
+        stylesheet?: string; // URL of the style sheet with the font, empty for the fonts of the device.
     };
     lite: {
         current: boolean; // The lite version is in use.

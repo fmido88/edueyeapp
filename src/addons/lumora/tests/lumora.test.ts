@@ -58,6 +58,7 @@ describe('Lumora look', () => {
     let cached: AddonLumoraAppearance | undefined;
     let online: AddonLumoraAppearance | undefined;
     let site: CoreSite;
+    let mobileCSSUrl: string | undefined;
 
     const css = () => document.getElementById('addon-lumora-colours')?.textContent;
     const trigger = async (event: string) => {
@@ -70,8 +71,10 @@ describe('Lumora look', () => {
         darkModeDisabled = false;
         cached = undefined;
         online = undefined;
+        mobileCSSUrl = undefined;
 
         site = mock<CoreSite>({
+            getInfo: (() => ({ mobilecssurl: mobileCSSUrl })) as CoreSite['getInfo'],
             getId: () => siteId,
             wsAvailable: () => available,
             isFeatureDisabled: () => darkModeDisabled,
@@ -108,6 +111,41 @@ describe('Lumora look', () => {
     };
 
     afterEach(() => trigger(CoreEvents.LOGOUT));
+
+    it('leaves the colours to the style sheet of the theme when the app uses it', async () => {
+        const stylesheet = 'https://campus.example.edu/theme/lumora/app.php/1/app.css';
+        createService();
+
+        online = appearance('light', { stylesheet });
+        await trigger(CoreEvents.LOGIN);
+        expect(css()).toContain('#123456'); // The admin set another style sheet.
+
+        mobileCSSUrl = stylesheet;
+        online = appearance('custom', { stylesheet });
+        await trigger(CoreEvents.LOGIN);
+        expect(css()).toEqual('');
+        expect(html.getAttribute('data-lumora-mode')).toEqual('custom');
+    });
+
+    it('uses the font chosen by the user', async () => {
+        const font = { current: 'cairo', canchange: true, options: [], stack: '"Cairo", sans-serif' };
+        const link = () => document.getElementById('addon-lumora-font') as HTMLLinkElement | null;
+        const family = () => html.style.getPropertyValue('--ion-font-family');
+        createService();
+
+        online = appearance('light', { font: { ...font, stylesheet: 'https://campus.example.edu/cairo.css' } });
+        await trigger(CoreEvents.LOGIN);
+        expect(family()).toEqual('"Cairo", sans-serif');
+        expect(link()?.href).toEqual('https://campus.example.edu/cairo.css');
+
+        online = appearance('dark', { font: { ...font, stack: 'Arial', stylesheet: '' } });
+        await trigger(CoreEvents.LOGIN);
+        expect(family()).toEqual('Arial');
+        expect(link()).toBeNull();
+
+        await trigger(CoreEvents.LOGOUT);
+        expect(family()).toEqual('');
+    });
 
     it('does nothing in sites without Lumora', async () => {
         available = false;

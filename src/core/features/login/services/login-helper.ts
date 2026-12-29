@@ -1063,16 +1063,12 @@ export class CoreLoginHelperProvider {
             return false;
         }
 
-        const isSingleFixedSite = await this.isSingleFixedSite();
-
-        if ((CoreConstants.CONFIG.displayqroncredentialscreen === undefined && isSingleFixedSite) ||
-            (CoreConstants.CONFIG.displayqroncredentialscreen !== undefined &&
-                !!CoreConstants.CONFIG.displayqroncredentialscreen)) {
-
-            return qrCodeType === CoreSiteQRCodeType.QR_CODE_LOGIN;
+        if (CoreConstants.CONFIG.displayqroncredentialscreen !== undefined) {
+            // The codes can be created by the EduEye plugin, so the type of Moodle's QR code doesn't matter.
+            return !!CoreConstants.CONFIG.displayqroncredentialscreen;
         }
 
-        return false;
+        return (await this.isSingleFixedSite()) && qrCodeType === CoreSiteQRCodeType.QR_CODE_LOGIN;
     }
 
     /**

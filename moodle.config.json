@@ -106,6 +106,7 @@
     "privacypolicy": "https://moodle.net/moodle-app-privacy/",
     "notificoncolor": "#1673c0",
     "enableanalytics": false,
+    "displayqroncredentialscreen": true,
     "forceColorScheme": "",
     "forceLoginLogo": false,
     "showTopLogo": "hidden",

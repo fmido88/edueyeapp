@@ -63,6 +63,7 @@
         <preference name="AndroidWindowSplashScreenAnimatedIcon" value="resources/android/android-splash.xml" />
         <preference name="AndroidWindowSplashScreenBackground" value="#FFFFFF" />
         <preference name="AndroidWindowSplashScreenIconBackgroundColor" value="#FFFFFF" />
+        <preference name="AndroidPostSplashScreenTheme" value="@style/Theme.AppCompat.DayNight.NoActionBar" />
         <icon density="mdpi" background="@color/launcher_background" foreground="resources/android/icon/mdpi-foreground.png" src="resources/android/icon/mdpi-icon.png" />
         <icon density="hdpi" background="@color/launcher_background" foreground="resources/android/icon/hdpi-foreground.png" src="resources/android/icon/hdpi-icon.png" />
         <icon density="xhdpi" background="@color/launcher_background" foreground="resources/android/icon/xhdpi-foreground.png" src="resources/android/icon/xhdpi-icon.png" />

@@ -229,16 +229,17 @@ export class CoreColors {
      */
     static getToolbarBackgroundColor(): string {
         const element = document.querySelector('ion-header ion-toolbar');
-        let color: string;
+        const color = element && CoreColors.getColorHex(getComputedStyle(element).getPropertyValue('--background').trim());
 
-        if (element) {
-            color = getComputedStyle(element).getPropertyValue('--background').trim();
-        } else {
-            // Fallback, it won't always work.
-            color = getComputedStyle(document.body).getPropertyValue('--core-header-toolbar-background').trim();
+        // The color can be empty if the site uses a gradient, or fully transparent in pages with a collapsible header.
+        if (color && !/^#[\da-f]{6}00$/i.test(color)) {
+            return color;
         }
 
-        return CoreColors.getColorHex(color);
+        // Fallback, it won't always work.
+        return CoreColors.getColorHex(
+            getComputedStyle(document.body).getPropertyValue('--core-header-toolbar-background').trim(),
+        );
     }
 
     /**
